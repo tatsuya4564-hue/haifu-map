@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#ffffff">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'">
 <title>配布マップ</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -22,6 +22,7 @@
 
 <header id="top">
   <div id="count" class="pill">今日 0件</div>
+  <button id="sync" class="pill sy" hidden>共有 ✓</button>
   <button id="menuBtn" class="pill">一覧・設定</button>
 </header>
 <div id="hint" class="pill" hidden>拡大すると建物が出ます</div>
@@ -62,17 +63,44 @@
 
 <section id="panel" hidden aria-label="一覧と設定">
   <div class="shead"><b>一覧・設定</b><button id="pClose" class="x" aria-label="閉じる">×</button></div>
-  <div class="tabs"><button data-tab="list" class="on">次に行く</button><button data-tab="set">設定</button></div>
+  <div class="tabs"><button data-tab="list" class="on">次に行く</button><button data-tab="stat">状況</button><button data-tab="set">設定</button></div>
   <div id="tList" class="tab">
     <div class="seg" id="lFilter"><button data-f="om" class="on">いそう・かも</button><button data-f="done">配った</button><button data-f="ban">禁止</button></div>
     <div id="lNote" class="muted"></div>
     <div id="lItems"></div>
   </div>
+  <div id="tStat" class="tab" hidden>
+    <div class="seg" id="stDays"><button data-n="0">今日</button><button data-n="7" class="on">7日</button><button data-n="30">30日</button><button data-n="-1">全部</button></div>
+    <div id="stTotal" class="muted"></div>
+    <div id="stBody"></div>
+    <p class="muted">共有しているときは、みんなが配った分が合わさって表示されます。くわしい記録は共有のスプレッドシートにも残ります。</p>
+  </div>
   <div id="tSet" class="tab" hidden>
+    <h3>みんなで配るとき（共有）</h3>
+    <label class="fld">配る人の名前（ニックネーム可）<input id="shName" maxlength="10" autocomplete="off" placeholder="例：田中"></label>
+    <div id="shOff">
+      <p class="muted">配った記録を、共有のスプレッドシートに自動で集めます。すでに共有を始めている人から「招待コード」をもらって貼り付けてください。</p>
+      <textarea id="shInvite" rows="2" placeholder="招待コード（HM1. から始まる文字）"></textarea>
+      <button id="shJoin" class="wide">招待コードで参加する</button>
+      <details><summary>最初の1人（管理者）の設定</summary>
+        <p class="muted">スプレッドシート側の準備（手順書どおり）をしたあと、ウェブアプリのURLと共有コードを入れます。</p>
+        <input id="shUrl" class="txt" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec">
+        <input id="shPass" class="txt" autocomplete="off" autocapitalize="off" placeholder="共有コード">
+        <button id="shMake" class="wide">設定して共有を始める</button>
+      </details>
+    </div>
+    <div id="shOn" hidden>
+      <p>状態：<b id="shState"></b></p>
+      <button id="shNow" class="wide">今すぐ同期する</button>
+      <button id="shCopy" class="wide">招待コードをコピー（人に送る用）</button>
+      <input id="shCode" class="txt" readonly>
+      <button id="shLeave" class="link">共有をやめる</button>
+    </div>
+    <div id="shMsg" class="muted"></div>
     <label class="sw"><span>町ごとの子どもの数で色分け<br><small>2020年国勢調査の0〜4歳</small></span><input type="checkbox" id="cAreas"></label>
     <label class="sw"><span>地図をうすい色にする（見やすくなります）</span><input type="checkbox" id="cPale"></label>
     <h3>記録の控え（バックアップ）</h3>
-    <p class="muted">記録はこのiPhoneの中だけにあります。ときどき控えを「ファイル」に保存してください。</p>
+    <p class="muted">記録はこのiPhoneの中にあります（共有をしている場合はスプレッドシートにも残ります）。ときどき控えを「ファイル」に保存してください。</p>
     <button id="bExport" class="wide">控えを書き出す</button>
     <label class="wide file">控えを読み込む<input type="file" id="bImport" accept="application/json,.json"></label>
     <div id="bMsg" class="muted"></div>
@@ -81,10 +109,10 @@
       <li><b>くわしく</b>：建物をタップ → 下の画面で入力（自動で保存）</li>
       <li><b>いそう</b>／<b>配った</b>：タップするだけで記録。もう一度タップで取り消し</li>
       <li>地図にない建物は、その場所を<b>長押し</b>して追加</li>
-      <li>色：赤＝いそう、黄＝かも、灰＝いなそう、緑の太枠＝配った（60日以内）、黒＝投函禁止</li>
+      <li>色：赤＝いそう、黄＝かも、灰＝いなそう、緑の太枠＝配った（60日以内）、黒＝投函禁止。うすい灰色の建物は住宅以外（店舗・工場・学校など）や小さな建物です</li>
     </ul>
     <h3>データの出典と限界</h3>
-    <p class="muted">背景地図：© OpenStreetMap contributors（<a href="https://www.openstreetmap.org/copyright">ライセンス</a>）。建物：国土交通省 PLATEAU 名古屋市（2022年度、建物の調査年は2021年）を加工。名古屋市内の一部の範囲のみで、日進市は未収録。新しい家は出ないことがあります。人口：総務省統計局「令和2年国勢調査」を加工。地図ライブラリ：Leaflet（<a href="LICENSE-leaflet.txt">ライセンス</a>）。</p>
+    <p class="muted">背景地図：© OpenStreetMap contributors（<a href="https://www.openstreetmap.org/copyright">ライセンス</a>）。建物：国土交通省 PLATEAU 名古屋市（2022年度、建物の調査年は2021年）を加工。名古屋市内の一部の範囲のみで、日進市は未収録。12㎡未満の建物は除いてあります。新しい家は出ないことがあります。人口：総務省統計局「令和2年国勢調査」を加工。地図ライブラリ：Leaflet（<a href="LICENSE-leaflet.txt">ライセンス</a>）。</p>
     <button id="bWipe" class="link">記録をすべて削除</button>
   </div>
 </section>

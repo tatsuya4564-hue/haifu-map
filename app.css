@@ -68,3 +68,11 @@ ul{padding-left:20px;font-size:14px;line-height:1.7;margin:4px 0}
 .mk.b{background:#1d1d1f}
 #map.pale .leaflet-tile-pane{filter:grayscale(.75) brightness(1.08) contrast(.85)}
 .leaflet-control-attribution{font-size:11px;background:rgba(255,255,255,.85)!important}
+
+.pill.sy{font-size:13px;padding:6px 12px;color:#2e7d32}
+.pill.sy.bad{color:#b00020}
+.fld{display:block;font-size:13px;color:#636366;margin:8px 0}
+.fld input,.txt{display:block;width:100%;font:inherit;font-size:16px;border:1px solid #c7c7cc;border-radius:10px;padding:10px;margin:4px 0 8px;min-height:44px}
+details{margin:8px 0}summary{font-size:15px;min-height:44px;line-height:44px}
+.st{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #e5e5ea;font-size:15px}
+.st em{font-style:normal;color:#636366;font-size:14px;text-align:right}
