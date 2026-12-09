@@ -540,7 +540,7 @@ $('#iClose').onclick=()=>$('#install').hidden=true;
   if(S.set.areas)showAreas(true);
   if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!standalone())$('#install').hidden=false;
   try{
-    const res=await fetch('buildings.json');if(!res.ok)throw 0;
+    const res=await fetch('buildings7.json');if(!res.ok)throw 0;
     const j=await res.json();MESHES=new Set(j.meshes);decode(j.rows);
   }catch(e){alert('建物のデータを読み込めませんでした。電波のある場所で開き直してください。')}
   syncCustom();draw();showShare();$('#shName').value=S.set.name||'';
