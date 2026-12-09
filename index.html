@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="配布マップ">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'">
+<title>配布マップ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map"></div>
+
+<header id="top">
+  <div id="count" class="pill">今日 0件</div>
+  <button id="menuBtn" class="pill">一覧・設定</button>
+</header>
+<div id="hint" class="pill" hidden>拡大すると建物が出ます</div>
+<div id="legend" hidden></div>
+
+<div id="side">
+  <button id="locBtn" class="fab">現在地</button>
+  <button id="zin" class="fab sq" aria-label="拡大">＋</button>
+  <button id="zout" class="fab sq" aria-label="縮小">−</button>
+</div>
+
+<nav id="bar">
+  <div id="modeHelp"></div>
+  <div class="modes">
+    <button data-mode="view" class="on">くわしく<small>タップで入力</small></button>
+    <button data-mode="o">いそう<small>タップで赤</small></button>
+    <button data-mode="done">配った<small>タップで緑</small></button>
+  </div>
+</nav>
+
+<div id="toast" hidden><span></span><button>元に戻す</button></div>
+
+<section id="sheet" hidden aria-label="建物の情報">
+  <div class="shead"><div><b id="sTitle"></b><div id="sSub" class="muted"></div></div><button id="sClose" class="x" aria-label="閉じる">×</button></div>
+  <div class="lab">生徒がいそう？</div>
+  <div class="seg" id="sKids">
+    <button data-k="o">いそう</button><button data-k="m">かも</button><button data-k="x">いなそう</button>
+  </div>
+  <div class="lab">チラシ</div>
+  <div class="row">
+    <button id="sDone" class="big">配った</button>
+    <button id="sBan" class="ban">投函禁止</button>
+  </div>
+  <div id="sHist" class="muted"></div>
+  <textarea id="sMemo" rows="2" maxlength="200" placeholder="メモ（例：ポストは裏側）※名前や子どもの様子は書かない"></textarea>
+  <button id="sDel" class="link" hidden>この追加した地点を削除</button>
+</section>
+
+<section id="panel" hidden aria-label="一覧と設定">
+  <div class="shead"><b>一覧・設定</b><button id="pClose" class="x" aria-label="閉じる">×</button></div>
+  <div class="tabs"><button data-tab="list" class="on">次に行く</button><button data-tab="set">設定</button></div>
+  <div id="tList" class="tab">
+    <div class="seg" id="lFilter"><button data-f="om" class="on">いそう・かも</button><button data-f="done">配った</button><button data-f="ban">禁止</button></div>
+    <div id="lNote" class="muted"></div>
+    <div id="lItems"></div>
+  </div>
+  <div id="tSet" class="tab" hidden>
+    <label class="sw"><span>町ごとの子どもの数で色分け<br><small>2020年国勢調査の0〜4歳</small></span><input type="checkbox" id="cAreas"></label>
+    <label class="sw"><span>地図をうすい色にする（見やすくなります）</span><input type="checkbox" id="cPale"></label>
+    <h3>記録の控え（バックアップ）</h3>
+    <p class="muted">記録はこのiPhoneの中だけにあります。ときどき控えを「ファイル」に保存してください。</p>
+    <button id="bExport" class="wide">控えを書き出す</button>
+    <label class="wide file">控えを読み込む<input type="file" id="bImport" accept="application/json,.json"></label>
+    <div id="bMsg" class="muted"></div>
+    <h3>使い方</h3>
+    <ul>
+      <li><b>くわしく</b>：建物をタップ → 下の画面で入力（自動で保存）</li>
+      <li><b>いそう</b>／<b>配った</b>：タップするだけで記録。もう一度タップで取り消し</li>
+      <li>地図にない建物は、その場所を<b>長押し</b>して追加</li>
+      <li>色：赤＝いそう、黄＝かも、灰＝いなそう、緑の太枠＝配った（60日以内）、黒＝投函禁止</li>
+    </ul>
+    <h3>データの出典と限界</h3>
+    <p class="muted">背景地図：© OpenStreetMap contributors（<a href="https://www.openstreetmap.org/copyright">ライセンス</a>）。建物：国土交通省 PLATEAU 名古屋市（2022年度、建物の調査年は2021年）を加工。名古屋市内の一部の範囲のみで、日進市は未収録。新しい家は出ないことがあります。人口：総務省統計局「令和2年国勢調査」を加工。地図ライブラリ：Leaflet（<a href="LICENSE-leaflet.txt">ライセンス</a>）。</p>
+    <button id="bWipe" class="link">記録をすべて削除</button>
+  </div>
+</section>
+
+<div id="install" hidden>
+  <div class="card">
+    <b>先にホーム画面に追加してください</b>
+    <p>Safariの<b>共有ボタン</b> →「<b>ホーム画面に追加</b>」。以後は追加したアイコンから開きます。</p>
+    <p class="muted">Safariで入力した記録は、ホーム画面のアプリには引き継がれません。</p>
+    <button id="iClose" class="wide">今はこのまま見る</button>
+  </div>
+</div>
+
+<script src="leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
