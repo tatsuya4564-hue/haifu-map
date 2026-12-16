@@ -140,3 +140,23 @@ header .pill{white-space:nowrap}
 body.admin header .pill{padding-left:11px;padding-right:11px;font-size:14px}
 body.admin header .pill.sy{font-size:12px;max-width:110px;overflow:hidden;text-overflow:ellipsis}
 #lFilter button{font-size:13px;white-space:nowrap;padding-left:2px;padding-right:2px;min-width:0}
+.simple .modes button{font-size:22px}
+.simple .modes small{font-size:13px}
+.simple .adv{display:none!important}
+.simple #modeHelp{font-size:14px;color:#1d1d1f}
+.simple #toast{font-size:17px}
+.simple #toast button{font-size:17px;min-height:48px}
+.pill.gb{background:#fff8e1;font-weight:700}
+.gb2{margin-bottom:8px}
+#guide{position:fixed;inset:0;z-index:2900;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+#guide[hidden]{display:none}
+#guide .gbox{background:#fff;border-radius:18px;padding:20px 18px;width:100%;max-width:420px;max-height:90vh;overflow:auto}
+#guide h2{margin:0 0 10px;font-size:22px}
+#guide ol,#install ol.steps{counter-reset:g;list-style:none;padding:0;margin:0 0 16px}
+#guide li,#install ol.steps li{counter-increment:g;position:relative;padding:8px 0 8px 46px;font-size:18px;line-height:1.55;border-bottom:1px solid #eee}
+#install ol.steps li{font-size:16px;padding-left:40px}
+#guide li::before,#install ol.steps li::before{content:counter(g);position:absolute;left:0;top:8px;width:34px;height:34px;border-radius:50%;background:#e65100;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:18px}
+#install ol.steps li::before{width:30px;height:30px;font-size:16px;background:#1565c0}
+#guide button{width:100%;height:56px;font-size:19px}
+#install .big{font-size:18px;display:block;margin-bottom:8px}
+body.admin #guide li{font-size:16px;padding-top:6px;padding-bottom:6px}

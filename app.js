@@ -2,6 +2,8 @@
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 /* 管理者アプリ（admin.html）か、配る人のアプリ（index.html）か。記録の保存場所も分ける */
 const ROLE=document.documentElement.dataset.role==='admin'?'admin':'worker';
+/* 配る人のアプリは「配ったら建物をタップ → 緑」だけ（SIMPLE）。__FULL は古い機能の試験用 */
+const SIMPLE=ROLE==='worker'&&!window.__FULL;
 const TYPE=['住宅（戸建て）','共同住宅','店舗併用住宅','店舗併用の共同住宅','建物（用途不明）','事務所・業務施設','店舗・商業施設','宿泊施設','官公庁','学校・病院など','運輸・倉庫','工場','その他の建物','小さな建物'];
 const KCOL={o:'#d32f2f',m:'#fbc02d',x:'#757575'},KNAME={o:'いそう',m:'かも',x:'いなそう'};
 const RECENT=60,MINZ=17,CELL=0.002;
@@ -235,7 +237,7 @@ function updateCount(){
 let undo=null,toastTimer=0;
 function toast(text,fn){
   undo=fn||null;const el=$('#toast');el.querySelector('span').textContent=text;el.querySelector('button').hidden=!fn;el.hidden=false;
-  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,5000);
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,SIMPLE?8000:6000);
 }
 $('#toast button').onclick=()=>{if(undo)undo();undo=null;$('#toast').hidden=true};
 
@@ -244,8 +246,8 @@ function stamp(b){
   if(mode==='done'){
     if(r&&r.ban)return toast('投函禁止の建物です');
     const had=!!(r&&(r.d||[]).includes(today)),who=had&&r.dm[today][3];
-    if(who&&S.set.name&&who!==S.set.name)return toast(`${who}さんが今日配っています（取り消すときは「くわしく」から）`);
-    toast(had?'今日の「配った」を取り消しました':`配った にしました（${S.set.n||1}枚）`,op(b,'d',{date:today,on:!had,n:S.set.n||1}));
+    if(who&&S.set.name&&who!==S.set.name)return toast(SIMPLE?`${who}さんが今日配った建物です`:`${who}さんが今日配っています（取り消すときは「くわしく」から）`);
+    toast(had?'今日の「配った」を取り消しました':SIMPLE?'配った にしました':`配った にしました（${S.set.n||1}枚）`,op(b,'d',{date:today,on:!had,n:S.set.n||1}));
   }else{
     const had=!!(r&&r.k==='o');
     toast(had?'「いそう」を消しました':'「いそう」にしました',op(b,'k',had?null:'o'));
@@ -303,7 +305,7 @@ map.on('click',e=>{
   if(mode==='view')openSheet(b);else stamp(b);
 });
 map.on('contextmenu',async e=>{
-  if(mode==='as'||map.getZoom()<MINZ)return;
+  if(SIMPLE||mode==='as'||map.getZoom()<MINZ)return;
   const b=hit(e.latlng);if(b)return openSheet(b);
   if(!await askYes('ここに地点を追加しますか？（地図に建物がない場合）'))return;
   const id='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),c=[+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)];
@@ -312,9 +314,10 @@ map.on('contextmenu',async e=>{
 });
 
 /* ---------- モード ---------- */
-const HELP={view:'建物をタップすると入力画面が出ます',o:'生徒がいそうな建物をどんどんタップ',done:'投函した建物をタップ（オレンジ＝配る予定）',as:'管理者：配る建物を決めます'};
+const HELP={view:'建物をタップすると入力画面が出ます',o:'生徒がいそうな建物をどんどんタップ',done:'投函した建物をタップ（オレンジ＝配る予定）',done0:'配ったら建物をタップ → 緑に（もう一度タップで取り消し）',as:'管理者：配る建物を決めます'};
 function setMode(m){
   if(m==='as'&&!isAdmin())m='view';
+  if(SIMPLE)m='done';
   mode=m;closeSheet();$$('.modes button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));$('#modeHelp').textContent=HELP[m];
   asUi();
 }
@@ -553,6 +556,7 @@ let filterPicked=false;
 const pendingCount=()=>{let n=0;for(const id in S.recs)if(isPending(S.recs[id]))n++;return n};
 $('#menuBtn').onclick=()=>{
   closeSheet();$('#toast').hidden=true;
+  if(SIMPLE){showTab('set');$('#panel').hidden=false;return}
   if(!filterPicked){filter=pendingCount()?'as':'om';$$('#lFilter button').forEach(x=>x.classList.toggle('on',x.dataset.f===filter))}
   renderList();$('#panel').hidden=false;
 };
@@ -656,10 +660,11 @@ function parseLink(t){
     const o=JSON.parse(b64d(m[2]));if(!srvOk(o.u)||!passOk(o.p))return null;
     const r={kind:m[1],srv:{u:o.u,p:o.p}};
     if(m[1]==='k'){if(!passOk(o.ap))return null;r.ap=o.ap}
+    if(typeof o.r==='string'&&ROOMS[o.r])r.room=o.r;
     return r;
   }catch(e){return null}
 }
-const workerUrl=()=>new URL('./',location.href).href+'#j='+b64e(JSON.stringify({u:S.set.srv.u,p:S.set.srv.p}));
+const workerUrl=()=>new URL('./',location.href).href+'#j='+b64e(JSON.stringify({u:S.set.srv.u,p:S.set.srv.p,r:S.set.room}));
 let pendingLink=null;
 /* 開いたURLに #j=／#k= があれば、つなぐ */
 async function useLink(lk,quiet){
@@ -668,7 +673,10 @@ async function useLink(lk,quiet){
   if(ROLE==='worker'&&lk.kind==='k'){toast('これは管理者用のURLです。配る人用のURLは、管理者アプリの「配る人用のURLを発行」で作れます。');return false}
   const same=S.set.srv&&S.set.srv.u===lk.srv.u&&S.set.srv.p===lk.srv.p&&(ROLE!=='admin'||(S.set.adm===lk.ap&&S.set.admOk));
   if(same)return true;
-  return joinWith(lk.srv,lk.ap);
+  const ok=await joinWith(lk.srv,lk.ap);
+  if(ok&&lk.room&&ROLE==='worker')setRoom(lk.room,true);
+  if(ok)showGuide(false);
+  return ok;
 }
 function linkFromHash(){return location.hash.length>3?parseLink(location.hash):null}
 function parseInvite(t){
@@ -826,9 +834,33 @@ function askBox(msg,withInput,def){
 const askYes=m=>askBox(m,false);
 const askText=(m,d)=>askBox(m,true,d);
 
+/* ---------- 使い方（大きな字で。最初の1回は自動で出す） ---------- */
+const GUIDE={
+  worker:['<b>オレンジの家</b>が、チラシを配る家です',
+    'チラシを入れたら、その家を<b>指で軽くトン</b>と押します',
+    '家が<b>緑</b>になれば記録できています。<br>まちがえたら、もう一度押すと元に戻ります',
+    '右の<b>「現在地」</b>で自分の場所が出ます。<br>地図は指でずらして動かせます'],
+  admin:['下の<b>「町丁目で」</b>を押してから、配りたい町を地図で押すと、中の家が<b>オレンジ</b>になります。<br>町の色が濃いほど、小さい子どもが多い町です',
+    '<b>「一覧から」</b>は町の名前から選べます。<b>「囲んで」</b>は指でぐるっと囲みます',
+    'まちがえたら下の<b>「元に戻す」</b>。まとめて外すときは上の<b>「外す」</b>に切り替えます',
+    '配る人には、<b>「一覧・設定」→「設定」→「配る人用のURLを発行」</b>でLINEに送ります',
+    '<b>「一覧・設定」→「管理」</b>で、いつ・どこに・何枚配ったかが見られます']
+};
+function showGuide(force){
+  if(!force&&(S.set.guided||!$('#install').hidden))return;
+  const ol=$('#guideList');ol.textContent='';
+  for(const h of GUIDE[ROLE]){const li=document.createElement('li');li.innerHTML=h;ol.append(li)}
+  $('#guideTitle').textContent=ROLE==='admin'?'使い方（管理者）':'使い方';
+  $('#guide').hidden=false;
+}
+$('#guideOk').onclick=()=>{$('#guide').hidden=true;S.set.guided=1;save()};
+$('#guideBtn').onclick=()=>showGuide(true);
+$('#guideBtn2').onclick=()=>{$('#panel').hidden=true;showGuide(true)};
+
 /* ---------- 管理者アプリと配る人のアプリの違い ---------- */
 function roleUi(){
   const adm=ROLE==='admin';
+  $('#iName').textContent=adm?'配布管理':'配布マップ';
   document.body.classList.toggle('admin',adm);
   $('[data-tab=stat]').hidden=!adm;
   $('#shCopy').hidden=!adm;$('#shCode').hidden=true;
@@ -837,12 +869,17 @@ function roleUi(){
   $('#shInvite').placeholder=adm?'管理者アプリを開くURL':'管理者から届いたURL';
   $('#shJoin').textContent='このURLでつなぐ';
   $('#shTitle').textContent=adm?'スプレッドシートとの接続':'みんなの記録とつなぐ';
+  if(SIMPLE){
+    document.body.classList.add('simple');$('#guideBtn').hidden=false;    $('[data-mode=view]').hidden=true;$('[data-mode=o]').hidden=true;$('[data-tab=list]').hidden=true;
+    $('#modeHelp').textContent=HELP.done=HELP.done0;$('#menuBtn').textContent='設定';
+    setMode('done');
+  }
   $('#shName').parentNode.firstChild.textContent=adm?'あなたの名前（配った記録に付きます）':'あなたの名前（ニックネーム可）';
   updateAdmin();
 }
 /* ---------- 起動 ---------- */
 const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
-$('#iClose').onclick=()=>{$('#install').hidden=true;if(pendingLink){const l=pendingLink;pendingLink=null;useLink(l,true)}};
+$('#iClose').onclick=()=>{$('#install').hidden=true;if(pendingLink){const l=pendingLink;pendingLink=null;useLink(l,true)}else showGuide(false)};
 /* ---------- 教室（中心の切り替え） ---------- */
 const roomC=()=>(ROOMS[S.set.room]||ROOMS.minami).c;
 function roomPins(){
@@ -868,9 +905,10 @@ $$('#rmSeg button').forEach(b=>b.onclick=()=>setRoom(b.dataset.r,true));
   db=await openDB();
   const d=await idbGet('state');if(d){S={recs:d.recs||{},set:{...S.set,...d.set},q:Array.isArray(d.q)?d.q:[],cur:+d.cur||0};for(const id in S.recs)normalize(S.recs[id])}
   if(S.set.srv&&!(srvOk(S.set.srv.u)&&passOk(S.set.srv.p)))S.set.srv=null;
+  if(ROLE==='admin'&&!S.set.kidsInit){S.set.areas=true;S.set.kidsInit=1}   /* 管理者アプリは、町ごとの子どもの数の色分けを最初からオン */
   const v=S.set.view;
   if(!ROOMS[S.set.room])S.set.room='minami';
-  map.setView(v?v.c:roomC(),v?v.z:18);setBase();roomPins();
+  map.setView(v?v.c:roomC(),v?(SIMPLE?Math.max(v.z,MINZ+1):v.z):18);   /* 配る人は、建物をタップできる大きさで開く */setBase();roomPins();
   $('#cAreas').checked=S.set.areas;$('#cPale').checked=S.set.pale;$('#cN').value=S.set.n||1;setMode('view');updateAdmin();updateCount();
   await loadAreas();
   if(S.set.areas)showAreas(true);
@@ -882,6 +920,7 @@ $$('#rmSeg button').forEach(b=>b.onclick=()=>setRoom(b.dataset.r,true));
   syncCustom();draw();showShare();setRoom(S.set.room,false);
   roleUi();
   const lk=linkFromHash();
+  if(!lk)showGuide(false);
   if(lk){
     if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!standalone()&&!$('#install').hidden)pendingLink=lk;  /* Safariでは、ホーム画面に追加してからつなぐ */
     else useLink(lk,true);
