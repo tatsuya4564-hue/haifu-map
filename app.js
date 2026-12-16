@@ -2,10 +2,16 @@
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const TYPE=['住宅（戸建て）','共同住宅','店舗併用住宅','店舗併用の共同住宅','建物（用途不明）','事務所・業務施設','店舗・商業施設','宿泊施設','官公庁','学校・病院など','運輸・倉庫','工場','その他の建物','小さな建物'];
 const KCOL={o:'#d32f2f',m:'#fbc02d',x:'#757575'},KNAME={o:'いそう',m:'かも',x:'いなそう'};
-const RECENT=60,MINZ=17,CELL=0.002,HOME=[35.13856,136.98573];
+const RECENT=60,MINZ=17,CELL=0.002;
+/* 教室。地図の中心になる場所（南教室は住所 名古屋市南区弥生町229 を2つの住所検索で確認） */
+const ROOMS={minami:{n:'南教室',c:[35.097206,136.94133]},itpon:{n:'植田教室',c:[35.13856,136.98573]}};
+const HOME=ROOMS.minami.c;
+/* 地点が入っている3次メッシュ（建物データの範囲の判定用） */
+const meshOf=c=>{const la=c[0]*1.5,lo=c[1]-100,a=Math.floor(la),b=Math.floor(lo),r=(la-a)*8,q=(lo-b)*8,r2=Math.floor(r),q2=Math.floor(q);
+  return String(a)+String(b)+r2+q2+Math.floor((r-r2)*10)+Math.floor((q-q2)*10)};
 
 /* ---------- 保存 ---------- */
-let db=null,S={recs:{},set:{areas:false,pale:false,view:null,name:'',srv:null,mig:''},q:[],cur:0};
+let db=null,S={recs:{},set:{areas:false,pale:false,view:null,name:'',srv:null,mig:'',room:'minami'},q:[],cur:0};
 const openDB=()=>new Promise(res=>{try{const r=indexedDB.open('tap-map',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
 const idbGet=k=>new Promise(res=>{if(!db)return res(null);const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)});
 let saveWarned=false;
@@ -308,7 +314,7 @@ map.on('dragstart',()=>setFollow(false));
 const BREAKS=[18,35,51,76],PAL=['#9999ee','#99ffff','#99ff99','#ffff99','#ff9999'];
 let areas=null,areasP=null,areaBox=[];
 function loadAreas(){
-  if(!areasP)areasP=fetch('areas.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  if(!areasP)areasP=fetch('areas8.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
     areas=j;areaBox=j.map(([name,v,rings])=>{let a=90,b=-90,c=180,d=-180;for(const g of rings)for(const p of g){if(p[0]<a)a=p[0];if(p[0]>b)b=p[0];if(p[1]<c)c=p[1];if(p[1]>d)d=p[1]}return [a,b,c,d]});return j
   }).catch(()=>{areasP=null;return null});
   return areasP;
@@ -529,21 +535,44 @@ $$('#stDays button').forEach(b=>b.onclick=()=>{statDays=+b.dataset.n;$$('#stDays
 /* ---------- 起動 ---------- */
 const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 $('#iClose').onclick=()=>$('#install').hidden=true;
+/* ---------- 教室（中心の切り替え） ---------- */
+const roomC=()=>(ROOMS[S.set.room]||ROOMS.minami).c;
+function roomPins(){
+  for(const k in ROOMS){
+    L.marker(ROOMS[k].c,{interactive:false,keyboard:false,zIndexOffset:-500,icon:L.divIcon({className:'room',html:'<b>'+ROOMS[k].n+'</b>',iconSize:[0,0]})}).addTo(map);
+  }
+}
+/* 教室のまわりの建物データがあるか（無ければ、建物が出ない理由を伝える） */
+function roomNote(){
+  const k=S.set.room,ok=MESHES.has(meshOf(ROOMS[k].c));
+  $('#rmNote').textContent=ok?'':ROOMS[k].n+'のまわりの建物データは、まだ入っていません（地図は見られます。長押しで地点を足すことはできます）。';
+  return ok;
+}
+function setRoom(k,go){
+  if(!ROOMS[k])return;
+  S.set.room=k;save();
+  $$('#rmSeg button').forEach(b=>b.classList.toggle('on',b.dataset.r===k));
+  if(go){$('#panel').hidden=true;setFollow(false);map.setView(ROOMS[k].c,18,{animate:false});draw()}
+  if(!roomNote()&&go)toast(ROOMS[k].n+'のまわりの建物データは、まだ入っていません');
+}
+$$('#rmSeg button').forEach(b=>b.onclick=()=>setRoom(b.dataset.r,true));
 (async()=>{
   db=await openDB();
   const d=await idbGet('state');if(d){S={recs:d.recs||{},set:{...S.set,...d.set},q:Array.isArray(d.q)?d.q:[],cur:+d.cur||0};for(const id in S.recs)normalize(S.recs[id])}
   if(S.set.srv&&!(srvOk(S.set.srv.u)&&passOk(S.set.srv.p)))S.set.srv=null;
   const v=S.set.view;
-  map.setView(v?v.c:HOME,v?v.z:18);setBase();
+  if(!ROOMS[S.set.room])S.set.room='minami';
+  map.setView(v?v.c:roomC(),v?v.z:18);setBase();roomPins();
   $('#cAreas').checked=S.set.areas;$('#cPale').checked=S.set.pale;setMode('view');updateCount();
   await loadAreas();
   if(S.set.areas)showAreas(true);
   if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!standalone())$('#install').hidden=false;
   try{
-    const res=await fetch('buildings7.json');if(!res.ok)throw 0;
+    const res=await fetch('buildings8.json');if(!res.ok)throw 0;
     const j=await res.json();MESHES=new Set(j.meshes);decode(j.rows);
   }catch(e){alert('建物のデータを読み込めませんでした。電波のある場所で開き直してください。')}
-  syncCustom();draw();showShare();$('#shName').value=S.set.name||'';
+  syncCustom();draw();showShare();setRoom(S.set.room,false);
+  if(!v&&!roomNote())toast(ROOMS[S.set.room].n+'のまわりの建物データは、まだ入っていません');$('#shName').value=S.set.name||'';
   map.on('moveend',()=>{draw();const c=map.getCenter();S.set.view={c:[c.lat,c.lng],z:map.getZoom()};clearTimeout(map._vt);map._vt=setTimeout(save,800)});
   document.body.dataset.ready='1';
   syncNow();setInterval(()=>{if(!document.hidden)syncNow()},45000);
