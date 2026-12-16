@@ -104,3 +104,39 @@ details{margin:8px 0}summary{font-size:15px;min-height:44px;line-height:44px}
 #legend i.p{background:#ff9800}
 .admTag{background:#e65100;color:#fff;font-weight:700}
 button.primary{background:#1565c0;color:#fff;border-color:transparent;font-weight:700}
+.amodes{display:flex;gap:6px}
+.amodes[hidden]{display:none}
+.amodes button{flex:1;min-width:0;height:68px;padding:2px;font-weight:700;font-size:17px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.amodes small{font-weight:400;font-size:10px}
+.amodes button.on{background:#e65100;color:#fff;border-color:transparent}
+#admWarn{display:flex;align-items:center;gap:8px;height:68px;padding:0 4px;color:#b71c1c;font-weight:700}
+#admWarn[hidden]{display:none}
+#admWarn span{flex:1;font-size:15px}
+#admWarn button{height:52px;padding:0 18px;background:#1565c0;color:#fff;border-color:transparent;font-weight:700}
+#asBar{padding:6px 8px}
+#asBar .seg{margin-bottom:4px}
+#asBar .seg button{height:42px}
+#asHelp{font-size:13px}
+.arow{display:flex;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid #e5e5ea}
+.arow.on{background:#fff3e0}
+.arow .at{flex:1;min-width:0;display:flex;flex-direction:column}
+.arow .at b{font-size:16px}
+.arow .at small{font-size:12px;color:#636366}
+.arow button{height:44px;padding:0 12px;font-size:15px}
+.arow .aon{background:#ff9800;border-color:transparent;font-weight:700;min-width:64px}
+.arow .aon.off{background:#616161;color:#fff}
+#arQ{margin-bottom:6px}
+#ask{position:fixed;inset:0;z-index:3000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:20px}
+#ask[hidden]{display:none}
+#ask .abox{background:#fff;border-radius:16px;padding:18px;width:100%;max-width:360px}
+#ask p{margin:0 0 12px;font-size:16px;line-height:1.5;white-space:pre-line}
+#ask .txt{width:100%;margin-bottom:12px}
+#ask .arow2{display:flex;gap:10px}
+#ask .arow2 button{flex:1;height:48px;font-size:16px}
+.tabs button{white-space:nowrap;font-size:15px;padding-left:4px;padding-right:4px;min-width:0}
+.modes[hidden]{display:none}
+header .pill{white-space:nowrap}
+.admTag{padding-left:10px;padding-right:10px}
+body.admin header .pill{padding-left:11px;padding-right:11px;font-size:14px}
+body.admin header .pill.sy{font-size:12px;max-width:110px;overflow:hidden;text-overflow:ellipsis}
+#lFilter button{font-size:13px;white-space:nowrap;padding-left:2px;padding-right:2px;min-width:0}

@@ -290,8 +290,8 @@ let memoP=null,memoTimer=0;
 function flushMemo(){clearTimeout(memoTimer);if(!memoP)return;const {b,v}=memoP;memoP=null;if(byId.get(b.id)===b&&((S.recs[b.id]||{}).memo||'')!==v)op(b,'memo',v)}
 $('#sMemo').oninput=e=>{memoP={b:selected,v:e.target.value};clearTimeout(memoTimer);memoTimer=setTimeout(flushMemo,900)};
 $('#sMemo').onblur=flushMemo;
-$('#sDel').onclick=()=>{
-  if(!confirm('この地点と記録を削除しますか？（共有している場合は全員の画面から消えます）'))return;
+$('#sDel').onclick=async()=>{
+  if(!await askYes('この地点と記録を削除しますか？（共有している場合は全員の画面から消えます）'))return;
   const b=selected;flushMemo();closeSheet();op(b,'del',true);
 };
 
@@ -302,10 +302,10 @@ map.on('click',e=>{
   const b=hit(e.latlng);if(!b)return;
   if(mode==='view')openSheet(b);else stamp(b);
 });
-map.on('contextmenu',e=>{
+map.on('contextmenu',async e=>{
   if(mode==='as'||map.getZoom()<MINZ)return;
   const b=hit(e.latlng);if(b)return openSheet(b);
-  if(!confirm('ここに地点を追加しますか？（地図に建物がない場合）'))return;
+  if(!await askYes('ここに地点を追加しますか？（地図に建物がない場合）'))return;
   const id='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),c=[+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)];
   const ev=mkEv(id,'c',c,c);if(S.set.srv)S.q.push(ev);applyEvs([ev]);queueSync();
   const n=byId.get(id);if(n){drawOne(n);openSheet(n)}
@@ -326,9 +326,13 @@ $('#zin').onclick=()=>map.zoomIn(.5);$('#zout').onclick=()=>map.zoomOut(.5);
 const RESID=b=>!!b&&(b.custom||b.t<=3);   /* 住宅（戸建て・共同住宅・店舗併用）だけを指定の対象にする */
 let asTool='area',asOn=true,bndG=null,asPoints=null;
 function updateAdmin(){
-  $('[data-mode=as]').hidden=!isAdmin();
+  $('[data-mode=as]').hidden=true;
   if(ROLE!=='admin'){$('#admSec').hidden=true;return}
-  if(!isAdmin()&&mode==='as')setMode('view');
+  const a=isAdmin();
+  $('.modes').hidden=true;$('.amodes').hidden=!a;$('#admWarn').hidden=a;
+  $('[data-tab=area]').hidden=!a;
+  if(a&&mode!=='as')setMode('as');
+  if(!a&&mode==='as')setMode('view');
   const on=!!S.set.adm;
   $('#admOff').hidden=!on;$('#admBox').hidden=on;
   $('#admState').textContent=on?(S.set.admOk?'管理者です':'管理者コードが確認できません'):'';
@@ -338,13 +342,13 @@ function updateAdmin(){
 function asUi(){
   const on=mode==='as';
   $('#asBar').hidden=!on;
-  $$('#asTools button').forEach(b=>b.classList.toggle('on',b.dataset.t===asTool));
+  $$('.amodes button').forEach(b=>b.classList.toggle('on',on&&b.dataset.t===asTool));
   $$('#asDir button').forEach(b=>b.classList.toggle('on',(b.dataset.on==='1')===asOn));
   $('#lasso').hidden=!(on&&asTool==='lasso');
-  const help={area:'地図の町丁目をタップすると、その中の住宅をまとめて指定します',bld:'建物を1軒ずつタップして指定／解除します',lasso:'指でなぞって囲むと、中の住宅をまとめて指定します',pan:'地図を動かすだけ（指定はしません）'};
+  const help={area:'町丁目をタップ → 中の住宅がまとめてオレンジに',bld:'建物をタップ → 1軒ずつオレンジに',lasso:'指でぐるっと囲む → 中の住宅がオレンジに'};
   $('#asHelp').textContent=help[asTool];
   showBounds(on&&asTool==='area');
-  if(on&&map.getZoom()<MINZ-1)toast('拡大すると建物の色が見えます');
+  if(on&&map.getZoom()<MINZ-1&&asTool!=='area')toast('拡大すると建物の色が見えます');
 }
 async function showBounds(on){
   if(!on){if(bndG)map.removeLayer(bndG);return}
@@ -355,7 +359,11 @@ async function showBounds(on){
   }
   if(mode==='as'&&asTool==='area')bndG.addTo(map);
 }
-$$('#asTools button').forEach(b=>b.onclick=()=>{asTool=b.dataset.t;asUi()});
+$$('.amodes button').forEach(b=>b.onclick=()=>{
+  if(!isAdmin())return;
+  if(b.dataset.t==='list'){openAreaList();return}
+  asTool=b.dataset.t;setMode('as');
+});
 $$('#asDir button').forEach(b=>b.onclick=()=>{asOn=b.dataset.on==='1';asUi()});
 
 /* 指定（または解除）をできごととして記録する。500軒ごとに1件 */
@@ -371,7 +379,7 @@ function asgSave(ids,on,label){
 }
 const inPoly=(poly,y,x)=>{let ins=false;for(let a=0,k=poly.length-1;a<poly.length;k=a++){const p=poly[a],q=poly[k];if((p[1]>x)!==(q[1]>x)&&y<(q[0]-p[0])*(x-p[1])/(q[1]-p[1])+p[0])ins=!ins}return ins};
 async function asTap(ll){
-  if(asTool==='pan'||asTool==='lasso')return;
+  if(asTool==='lasso')return;
   if(asTool==='bld'){
     if(map.getZoom()<MINZ){map.setView(ll,18);return}
     const b=hit(ll);if(!b)return;
@@ -381,20 +389,25 @@ async function asTap(ll){
   }
   if(!await loadAreas())return toast('町丁目のデータを読み込めませんでした');
   const name=areaOf([ll.lat,ll.lng]);if(!name)return toast('この場所は町丁目の範囲外です');
-  const i=areas.findIndex(a=>a[0]===name),bx=areaBox[i],ids=[];
-  for(const b of B){
-    if(byId.get(b.id)!==b||!RESID(b))continue;
-    const [y,x]=b.c;if(y<bx[0]||y>bx[1]||x<bx[2]||x>bx[3])continue;
-    if(areaOf(b.c)!==name)continue;
-    const r=S.recs[b.id];if(asOn&&r&&(r.ban||r.x))continue;
-    ids.push(b.id);
-  }
-  const cand=ids.filter(id=>{const r=S.recs[id];return asOn?!(r&&r.as):!!(r&&r.as)});
-  if(!cand.length)return toast(asOn?`${name}は、すべて配る予定です（${ids.length}軒）`:`${name}に配る予定の建物はありません`);
-  hlG.clearLayers();hlG.addLayer(L.polygon(areas[i][2],{renderer:hlR,pane:'hl',interactive:false,color:'#e65100',weight:4,fill:false}));
-  const ok=confirm(`${name}の住宅 ${cand.length}軒を${asOn?'配る予定にしますか？':'配る予定から外しますか？'}`);
-  hlG.clearLayers();highlight();
-  if(ok)asgSave(ids,asOn,name);
+  const i=areas.findIndex(a=>a[0]===name);
+  hlG.clearLayers();hlG.addLayer(L.polygon(areas[i][2],{renderer:hlR,pane:'hl',interactive:false,color:'#e65100',weight:5,fill:false}));
+  setTimeout(()=>{hlG.clearLayers();highlight()},1500);
+  const n=await asArea(name,asOn);
+  if(!n)toast(asOn?`${name}は、すべて配る予定です`:`${name}に配る予定の建物はありません`);
+}
+/* 町丁目ごとの住宅（初回だけ計算） */
+let areaHomes=null;
+async function homesByArea(){
+  if(areaHomes)return areaHomes;
+  if(!await loadAreas())return null;
+  const m=new Map();
+  for(const b of B){if(byId.get(b.id)!==b||!RESID(b))continue;const a=areaOf(b.c);if(!a)continue;let l=m.get(a);if(!l)m.set(a,l=[]);l.push(b.id)}
+  return areaHomes=m;
+}
+async function asArea(name,on){
+  const m=await homesByArea();if(!m)return null;
+  const ids=(m.get(name)||[]).filter(id=>{const r=S.recs[id];return !(on&&r&&(r.ban||r.x))});
+  return asgSave(ids,on,name);
 }
 /* なぞって囲む */
 const lasso=$('#lasso'),lctx=lasso.getContext('2d');
@@ -425,12 +438,10 @@ lasso.addEventListener('pointerup',async()=>{
     const r=S.recs[b.id];if(asOn&&r&&(r.ban||r.x))continue;ids.push(b.id);
   }
   const cand=ids.filter(id=>{const r=S.recs[id];return asOn?!(r&&r.as):!!(r&&r.as)});
-  await new Promise(r=>setTimeout(r,30));
   if(!cand.length){lctx.clearRect(0,0,lasso.width,lasso.height);return toast(ids.length?(asOn?'囲んだ建物は、すべて配る予定です':'囲んだ建物に配る予定のものはありません'):'囲んだ中に住宅がありません')}
-  const ok=confirm(`囲んだ住宅 ${cand.length}軒を${asOn?'配る予定にしますか？':'配る予定から外しますか？'}`);
   lctx.clearRect(0,0,lasso.width,lasso.height);
   const cc=bounds.getCenter();
-  if(ok)asgSave(ids,asOn,areaOf([cc.lat,cc.lng])||'囲んだ範囲');
+  asgSave(ids,asOn,areaOf([cc.lat,cc.lng])||'囲んだ範囲');
 });
 /* 管理者コード（設定画面） */
 function admMsg(t){$('#admMsg').textContent=t}
@@ -445,7 +456,7 @@ $('#admOn').onclick=async()=>{
   if(!j.adm)return admMsg('管理者コードが違います。');
   S.set.adm=c;S.set.admOk=true;$('#admCode').value='';admMsg('管理者になりました。下の「指定」ボタンが使えます。');updateAdmin();
 };
-$('#admOff').onclick=()=>{if(!confirm('この端末の管理者をやめます（配る人として使えます）。'))return;S.set.adm='';S.set.admOk=false;admMsg('');updateAdmin()};
+$('#admOff').onclick=async()=>{if(!await askYes('この端末の管理者をやめます（配る人として使えます）。'))return;S.set.adm='';S.set.admOk=false;admMsg('');updateAdmin()};
 
 /* ---------- 現在地 ---------- */
 let watch=null,follow=false,me=null;
@@ -546,7 +557,8 @@ $('#menuBtn').onclick=()=>{
   renderList();$('#panel').hidden=false;
 };
 $('#pClose').onclick=()=>$('#panel').hidden=true;
-$$('.tabs button').forEach(b=>b.onclick=()=>{$$('.tabs button').forEach(x=>x.classList.toggle('on',x===b));$('#tList').hidden=b.dataset.tab!=='list';$('#tStat').hidden=b.dataset.tab!=='stat';$('#tSet').hidden=b.dataset.tab!=='set';if(b.dataset.tab==='stat')renderStat()});
+function showTab(t){$$('.tabs button').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));$('#tList').hidden=t!=='list';$('#tStat').hidden=t!=='stat';$('#tSet').hidden=t!=='set';$('#tArea').hidden=t!=='area';if(t==='stat')renderStat();if(t==='area')renderAreaList()}
+$$('.tabs button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 $$('#lFilter button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;filterPicked=true;$$('#lFilter button').forEach(x=>x.classList.toggle('on',x===b));renderList()});
 
 /* ---------- 控え ---------- */
@@ -586,8 +598,8 @@ $('#bImport').onchange=async e=>{
     $('#bMsg').textContent=`${n}件の記録を読み込みました。`;
   }catch(err){$('#bMsg').textContent='このアプリの控えファイルではありません。'}
 };
-$('#bWipe').onclick=()=>{
-  if(!confirm('この端末の記録をすべて削除します。元に戻せません。\n（共有しているときは、共有シートの記録は消えず、次の同期で戻ってきます）'))return;
+$('#bWipe').onclick=async()=>{
+  if(!await askYes('この端末の記録をすべて削除します。元に戻せません。\n（共有しているときは、共有シートの記録は消えず、次の同期で戻ってきます）'))return;
   for(const [id,r] of Object.entries(S.recs))if(r.c){const b=byId.get(id);byId.delete(id);if(b)B.splice(B.indexOf(b),1)}
   S.recs={};S.q=[];S.cur=0;save();draw();updateCount();renderList();$('#bMsg').textContent='削除しました。';
 };
@@ -653,7 +665,7 @@ let pendingLink=null;
 async function useLink(lk,quiet){
   if(!lk)return quiet?false:shMsg(ROLE==='admin'?'管理者用のURLではありません。スプレッドシートの「設定」B6のURLを使ってください。':'URLの形が正しくありません。管理者から届いたURLをそのまま貼ってください。');
   if(ROLE==='admin'&&lk.kind!=='k')return shMsg('これは配る人用のURLです。管理者アプリには、スプレッドシートの「設定」B6のURLを使ってください。');
-  if(ROLE==='worker'&&lk.kind==='k'){alert('これは管理者用のURLです。配る人用のURLは、管理者アプリの「配る人用のURLを発行」で作れます。');return false}
+  if(ROLE==='worker'&&lk.kind==='k'){toast('これは管理者用のURLです。配る人用のURLは、管理者アプリの「配る人用のURLを発行」で作れます。');return false}
   const same=S.set.srv&&S.set.srv.u===lk.srv.u&&S.set.srv.p===lk.srv.p&&(ROLE!=='admin'||(S.set.adm===lk.ap&&S.set.admOk));
   if(same)return true;
   return joinWith(lk.srv,lk.ap);
@@ -667,7 +679,7 @@ function parseInvite(t){
 }
 function shMsg(t){$('#shMsg').textContent=t}
 async function joinWith(srv,ap){
-  if(!S.set.name){const n=prompt(ROLE==='admin'?'あなたの名前を入れてください（配るときの記録に付きます）':'あなたの名前を入れてください（ニックネームでOK）','');if(n)S.set.name=n.trim().slice(0,10)}
+  if(!S.set.name){const n=await askText(ROLE==='admin'?'あなたの名前を入れてください（記録に付きます）':'あなたの名前を入れてください（ニックネームでOK）','');if(n)S.set.name=n.slice(0,10)}
   $('#shName').value=S.set.name||'';
   shMsg('つないでいます…');
   let j;try{j=await post(srv,{a:'ping',p:srv.p,ap:ap||undefined})}catch(e){return shMsg('つながりませんでした。電波を確認して、もう一度開いてください。')}
@@ -710,8 +722,8 @@ $('#shCopy').onclick=async()=>{
   try{await navigator.clipboard.writeText(url);shMsg('配る人用のURLをコピーしました。LINEなどで配る人に送ってください（配る人以外には送らないでください）。')}
   catch(e){$('#shCode').select();shMsg('下の枠のURLを長押ししてコピーしてください。')}
 };
-$('#shLeave').onclick=()=>{
-  if(!confirm(ROLE==='admin'?'この端末の管理者アプリの接続をやめます。（スプレッドシートの記録は消えません）':'共有をやめます。この端末の記録は残ります。'))return;
+$('#shLeave').onclick=async()=>{
+  if(!await askYes(ROLE==='admin'?'この端末の管理者アプリの接続をやめます。（スプレッドシートの記録は消えません）':'共有をやめます。この端末の記録は残ります。'))return;
   S.set.srv=null;S.set.adm='';S.set.admOk=false;updateAdmin();showShare();shMsg('共有をやめました。');
 };
 
@@ -763,6 +775,57 @@ function renderStat(){
 }
 $$('#stDays button').forEach(b=>b.onclick=()=>{statDays=+b.dataset.n;$$('#stDays button').forEach(x=>x.classList.toggle('on',x===b));renderStat()});
 
+/* ---------- 町丁目の一覧から指定（管理者） ---------- */
+function openAreaList(){closeSheet();$('#toast').hidden=true;$('#panel').hidden=false;showTab('area')}
+async function renderAreaList(){
+  const box=$('#arItems');
+  if(!areaHomes){box.textContent='';$('#arNote').textContent='町丁目ごとの住宅を数えています…';await new Promise(r=>setTimeout(r,30))}
+  const m=await homesByArea();if(!m){$('#arNote').textContent='町丁目のデータを読み込めませんでした。';return}
+  const c0=(ROOMS[S.set.room]||ROOMS.minami).c,q=$('#arQ').value.trim();
+  const rows=[];
+  for(const [name,ids] of m){
+    if(q&&!name.includes(q))continue;
+    const k=areas.findIndex(a=>a[0]===name),bx=areaBox[k];
+    const d=map.distance(c0,[(bx[0]+bx[1])/2,(bx[2]+bx[3])/2]);
+    let as=0,pend=0,ok=0;
+    for(const id of ids){const r=S.recs[id];if(r&&(r.ban||r.x))continue;ok++;if(r&&r.as){as++;if(isPending(r))pend++}}
+    rows.push({name,ids,d,as,pend,ok,k});
+  }
+  rows.sort((a,b)=>a.d-b.d);
+  $('#arNote').textContent=(q?`「${q}」で ${rows.length}件。`:`${ROOMS[S.set.room].n}から近い順。`)+'「配る」を押すと、その町丁目の住宅がすべて配る予定（オレンジ）になります。';
+  box.textContent='';
+  for(const x of rows.slice(0,80)){
+    const row=document.createElement('div');row.className='arow'+(x.as?' on':'');
+    const t=document.createElement('div');t.className='at';
+    const n=document.createElement('b');n.textContent=x.name;
+    const s2=document.createElement('small');s2.textContent=`${(x.d/1000).toFixed(1)}km・住宅${x.ok}軒`+(x.as?`・予定${x.as}（配った${x.as-x.pend}）`:'');
+    t.append(n,s2);
+    const go=document.createElement('button');go.className='amap';go.textContent='地図';
+    go.onclick=()=>{$('#panel').hidden=true;asTool='area';setMode('as');map.fitBounds([[areaBox[x.k][0],areaBox[x.k][2]],[areaBox[x.k][1],areaBox[x.k][3]]]);hlG.clearLayers();hlG.addLayer(L.polygon(areas[x.k][2],{renderer:hlR,pane:'hl',interactive:false,color:'#e65100',weight:5,fill:false}));setTimeout(()=>{hlG.clearLayers();highlight()},2500)};
+    const full=x.ok>0&&x.as>=x.ok;
+    const b=document.createElement('button');b.className='aon'+(full?' off':'');b.textContent=full?'外す':'配る';
+    b.onclick=async()=>{await asArea(x.name,!full);renderAreaList()};
+    row.append(t,go,b);box.append(row);
+  }
+  if(!rows.length){const p=document.createElement('p');p.className='muted';p.textContent='見つかりません';box.append(p)}
+}
+$('#arQ').oninput=()=>renderAreaList();
+$('#admWarnBtn').onclick=()=>{closeSheet();$('#panel').hidden=false;showTab('set')};
+
+/* ---------- 確認・名前の入力（画面の中に出す。ブラウザの小窓は使わない） ---------- */
+function askBox(msg,withInput,def){
+  return new Promise(res=>{
+    $('#askMsg').textContent=msg;const inp=$('#askIn');inp.hidden=!withInput;inp.value=def||'';$('#ask').hidden=false;
+    if(withInput)setTimeout(()=>inp.focus(),50);
+    const done=v=>{$('#ask').hidden=true;$('#askOk').onclick=$('#askNo').onclick=null;res(v)};
+    $('#askOk').onclick=()=>done(withInput?inp.value.trim():true);
+    $('#askNo').onclick=()=>done(withInput?'':false);
+    inp.onkeydown=e=>{if(e.key==='Enter')done(inp.value.trim())};
+  });
+}
+const askYes=m=>askBox(m,false);
+const askText=(m,d)=>askBox(m,true,d);
+
 /* ---------- 管理者アプリと配る人のアプリの違い ---------- */
 function roleUi(){
   const adm=ROLE==='admin';
@@ -808,7 +871,7 @@ $$('#rmSeg button').forEach(b=>b.onclick=()=>setRoom(b.dataset.r,true));
   const v=S.set.view;
   if(!ROOMS[S.set.room])S.set.room='minami';
   map.setView(v?v.c:roomC(),v?v.z:18);setBase();roomPins();
-  $('#cAreas').checked=S.set.areas;$('#cPale').checked=S.set.pale;$('#cN').value=S.set.n||1;updateAdmin();setMode('view');updateCount();
+  $('#cAreas').checked=S.set.areas;$('#cPale').checked=S.set.pale;$('#cN').value=S.set.n||1;setMode('view');updateAdmin();updateCount();
   await loadAreas();
   if(S.set.areas)showAreas(true);
   if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!standalone())$('#install').hidden=false;

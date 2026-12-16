@@ -30,7 +30,6 @@
 <div id="legend" hidden></div>
 <canvas id="lasso" hidden></canvas>
 <div id="asBar" hidden>
-  <div class="seg" id="asTools"><button data-t="area" class="on">町丁目</button><button data-t="bld">1軒ずつ</button><button data-t="lasso">囲む</button><button data-t="pan">動かす</button></div>
   <div class="seg" id="asDir"><button data-on="1" class="on">配る予定にする</button><button data-on="0">外す</button></div>
   <div id="asHelp" class="muted"></div>
 </div>
@@ -49,8 +48,16 @@
     <button data-mode="done">配った<small>タップで緑</small></button>
     <button data-mode="as" hidden>指定<small>管理者</small></button>
   </div>
+  <div class="amodes" hidden>
+    <button data-t="area" class="on">町丁目で<small>タップで指定</small></button>
+    <button data-t="lasso">囲んで<small>指でなぞる</small></button>
+    <button data-t="bld">1軒ずつ<small>タップで指定</small></button>
+    <button data-t="list">一覧から<small>名前で選ぶ</small></button>
+  </div>
+  <div id="admWarn" hidden><span>スプレッドシートとつながっていません</span><button id="admWarnBtn">つなぐ</button></div>
 </nav>
 
+<div id="ask" hidden><div class="abox"><p id="askMsg"></p><input id="askIn" class="txt" autocomplete="off" maxlength="10"><div class="arow2"><button id="askNo">やめる</button><button id="askOk" class="primary">OK</button></div></div></div>
 <div id="toast" hidden><span></span><button>元に戻す</button></div>
 
 <section id="sheet" hidden aria-label="建物の情報">
@@ -72,7 +79,12 @@
 
 <section id="panel" hidden aria-label="一覧と設定">
   <div class="shead"><b>一覧・設定</b><button id="pClose" class="x" aria-label="閉じる">×</button></div>
-  <div class="tabs"><button data-tab="list" class="on">次に行く</button><button data-tab="stat">管理</button><button data-tab="set">設定</button></div>
+  <div class="tabs"><button data-tab="list" class="on">次に行く</button><button data-tab="area" hidden>町丁目</button><button data-tab="stat">管理</button><button data-tab="set">設定</button></div>
+  <div id="tArea" class="tab" hidden>
+    <input id="arQ" class="txt" type="search" placeholder="町丁目の名前でさがす（例：弥生町）" autocomplete="off">
+    <div id="arNote" class="muted"></div>
+    <div id="arItems"></div>
+  </div>
   <div id="tList" class="tab">
     <div class="seg" id="lFilter"><button data-f="as">配る予定</button><button data-f="om" class="on">いそう・かも</button><button data-f="done">配った</button><button data-f="ban">禁止</button></div>
     <div id="lNote" class="muted"></div>
