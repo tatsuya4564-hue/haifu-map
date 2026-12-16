@@ -11,7 +11,7 @@ const meshOf=c=>{const la=c[0]*1.5,lo=c[1]-100,a=Math.floor(la),b=Math.floor(lo)
   return String(a)+String(b)+r2+q2+Math.floor((r-r2)*10)+Math.floor((q-q2)*10)};
 
 /* ---------- 保存 ---------- */
-let db=null,S={recs:{},set:{areas:false,pale:false,view:null,name:'',srv:null,mig:'',room:'minami'},q:[],cur:0};
+let db=null,S={recs:{},set:{areas:false,pale:false,view:null,name:'',srv:null,mig:'',room:'minami',adm:'',admOk:false,n:1},q:[],cur:0};
 const openDB=()=>new Promise(res=>{try{const r=indexedDB.open('tap-map',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
 const idbGet=k=>new Promise(res=>{if(!db)return res(null);const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)});
 let saveWarned=false;
@@ -27,6 +27,10 @@ const daysAgo=s=>Math.round((new Date(ymd()+'T00:00')-new Date(s+'T00:00'))/864e
 const jd=s=>`${+s.slice(5,7)}/${+s.slice(8,10)}`;
 const lastDone=r=>r&&r.d&&r.d.length?r.d[r.d.length-1]:null;
 const recent=r=>{const l=lastDone(r);return !!l&&daysAgo(l)<=RECENT};
+/* 管理者が「配る予定」にした建物のうち、指定のあとにまだ配られていないもの */
+const lastDoneT=r=>{let m=0;if(r&&r.dm)for(const d in r.dm){const e=r.dm[d];if(e[0]&&e[1]>m)m=e[1]}return m};
+const isPending=r=>!!(r&&r.as&&!r.x&&!r.ban&&lastDoneT(r)<=((r.T&&r.T.as&&r.T.as[0])||0));
+const isAdmin=()=>!!(S.set.srv&&S.set.adm&&S.set.admOk);
 
 /* ---------- 建物 ---------- */
 let B=[],byId=new Map(),grid=new Map(),MESHES=new Set();
@@ -60,7 +64,7 @@ map.attributionControl.setPrefix(false);
 map.createPane('areas').style.zIndex=350;map.createPane('bld').style.zIndex=420;map.createPane('hl').style.zIndex=430;
 const areaR=L.canvas({pane:'areas',padding:.5}),bldR=L.canvas({pane:'bld',padding:.3}),hlR=L.svg({pane:'hl'});
 const areaG=L.layerGroup(),bldG=L.layerGroup().addTo(map),hlG=L.layerGroup().addTo(map),meG=L.layerGroup().addTo(map);
-let selected=null,mode='view';
+let selected=null,mode='view',pendN=1;
 
 function style(b,r){
   const apt=b.t===1||b.t===3,non=b.t>=5;
@@ -68,6 +72,7 @@ function style(b,r){
   if(!r)return s;
   if(r.k){s.fillColor=KCOL[r.k];s.fillOpacity=.7}
   if(lastDone(r)){s.color='#1b5e20';s.weight=recent(r)?4:2.5;if(!recent(r))s.dashArray='4 4';else if(!r.k){s.fillColor='#66bb6a';s.fillOpacity=.45}}
+  if(isPending(r)){s.color='#e65100';s.weight=3;s.dashArray=null;if(!r.k){s.fillColor='#ff9800';s.fillOpacity=.6}}
   if(r.ban){s.color='#000';s.fillColor='#000';s.fillOpacity=.75;s.weight=2;s.dashArray=null}
   return s;
 }
@@ -81,14 +86,14 @@ function drawOne(b){
     if(b.custom){const s=style(b,r);ls.push(L.circleMarker(b.c,{...s,radius:11,fillOpacity:r&&(r.k||r.ban||recent(r))?.85:.35}))}
     else ls.push(L.polygon(b.p,style(b,r)));
     if(r&&r.ban)ls.push(mark(b.c,'b','×'));else if(r&&recent(r))ls.push(mark(b.c,'d','✓'));
-  }else if(r&&(r.k||r.ban||recent(r))){
-    ls.push(L.circleMarker(b.c,{renderer:bldR,pane:'bld',interactive:false,radius:4,weight:recent(r)?3:1,color:recent(r)?'#1b5e20':'#fff',fillColor:r.ban?'#000':r.k?KCOL[r.k]:'#66bb6a',fillOpacity:1}));
+  }else if(r&&(r.k||r.ban||recent(r)||isPending(r))){
+    ls.push(L.circleMarker(b.c,{renderer:bldR,pane:'bld',interactive:false,radius:4,weight:recent(r)?3:1,color:recent(r)?'#1b5e20':'#fff',fillColor:r.ban?'#000':r.k?KCOL[r.k]:isPending(r)?'#ff9800':'#66bb6a',fillOpacity:1}));
   }
   if(ls.length){ls.forEach(l=>bldG.addLayer(l));shown.set(b.id,ls)}
 }
 function draw(){
   bldG.clearLayers();shown=new Map();
-  const z=map.getZoom();$('#hint').hidden=z>=MINZ;
+  const z=map.getZoom();$('#hint').hidden=z>=MINZ||mode==='as';
   const bounds=map.getBounds().pad(.15);
   if(z>=MINZ)inBounds(bounds).forEach(drawOne);
   else for(const id in S.recs){const b=byId.get(id);if(b&&bounds.contains(b.c))drawOne(b)}
@@ -123,12 +128,12 @@ function hit(latlng){
 /* ---------- 記録（できごと＝イベントを積み重ねる方式） ----------
    1回の操作を1つの「できごと」にして、端末の中で畳み込んで今の状態を作る。
    同じ項目を2人が変えたときは、あとの時刻のほうが勝つ。共有するときは、このできごとをそのまま送る。 */
-const isEmpty=r=>!r.k&&!r.ban&&!r.memo&&!(r.d&&r.d.length)&&!r.c;
+const isEmpty=r=>!r.k&&!r.ban&&!r.memo&&!(r.d&&r.d.length)&&!r.c&&!r.as;
 let lastT=0;
 const nowT=()=>{const t=Date.now();lastT=t>lastT?t:lastT+1;return lastT};
 const uid=()=>nowT().toString(36)+Math.random().toString(36).slice(2,8);
 const newer=(o,t,e)=>!o||t>o[0]||(t===o[0]&&e>o[1]);
-const KINDS=['k','ban','memo','d','c','del'];
+const KINDS=['k','ban','memo','d','c','del','asg'];
 const cOf=id=>{const b=byId.get(id);return b?b.c:(S.recs[id]&&S.recs[id].c)||null};
 
 /* 昔の記録（時刻の情報がないもの）を新しい形にそろえる */
@@ -140,10 +145,23 @@ function normalize(r){
   return r;
 }
 
-/* できごとを1件反映する。変わったら true */
+/* 配る建物の指定（まとめて）。建物ごとに、あとの時刻が勝つ。変わった建物のIDの配列を返す */
+function applyAsg(ev){
+  const v=ev.v;if(!v||typeof v.on!=='boolean'||!Array.isArray(v.ids)||v.ids.length>500)return false;
+  const t=ev.t,e=ev.e,out=[];
+  for(const id of v.ids){
+    if(typeof id!=='string'||!/^[\w.\-]{1,40}$/.test(id)||id==='__proto__')continue;
+    const r=S.recs[id]||{d:[]};normalize(r);if(r.x)continue;
+    if(!newer(r.T.as,t,e))continue;
+    r.T.as=[t,e];r.as=v.on;r.u=Math.max(r.u||0,t);S.recs[id]=r;out.push(id);
+  }
+  return out.length?out:false;
+}
+/* できごとを1件反映する。変わったら、変わった建物のIDの配列（なければ false） */
 function applyEv(ev){
   if(!ev||typeof ev!=='object'||typeof ev.b!=='string'||!/^[\w.\-]{1,40}$/.test(ev.b)||ev.b==='__proto__')return false;
   if(typeof ev.e!=='string'||!(ev.t>=1e12)||!KINDS.includes(ev.f))return false;
+  if(ev.f==='asg')return applyAsg(ev);
   const had=S.recs[ev.b],r=had||{d:[]};normalize(r);
   const T=r.T,f=ev.f,t=ev.t,e=ev.e;
   if(r.x&&f!=='del')return false;
@@ -158,7 +176,8 @@ function applyEv(ev){
     const v=ev.v;
     if(v&&typeof v.date==='string'&&/^\d{4}-\d\d-\d\d$/.test(v.date)){
       const o=r.dm[v.date];
-      if(!o||newer([o[1],o[2]],t,e)){r.dm[v.date]=[v.on?1:0,t,e,String(ev.w||'').slice(0,20),String(ev.a||'').slice(0,40)];ch=true}
+      const n=Math.min(9999,Math.max(1,parseInt(v.n,10)||1));
+      if(!o||newer([o[1],o[2]],t,e)){r.dm[v.date]=[v.on?1:0,t,e,String(ev.w||'').slice(0,20),String(ev.a||'').slice(0,40),n];ch=true}
     }
     if(ch)r.d=Object.keys(r.dm).filter(k=>r.dm[k][0]).sort();
   }else if(f==='c'){
@@ -167,12 +186,12 @@ function applyEv(ev){
     if(!r.x){r.x=1;T.del=[t,e];ch=true;const b=byId.get(ev.b);if(b&&b.custom){byId.delete(ev.b);const i=B.indexOf(b);if(i>=0)B.splice(i,1)}}
   }
   if(!ch)return false;
-  r.u=Math.max(r.u||0,t);S.recs[ev.b]=r;return true;
+  r.u=Math.max(r.u||0,t);S.recs[ev.b]=r;return [ev.b];
 }
 /* まとめて反映して、画面を直す */
 function applyEvs(evs){
   const touched=new Set();
-  for(const ev of evs)if(applyEv(ev))touched.add(ev.b);
+  for(const ev of evs){const r=applyEv(ev);if(r)for(const id of r)touched.add(id)}
   if(!touched.size)return;
   syncCustom();
   if(touched.size>200)draw();
@@ -185,7 +204,7 @@ function mkEv(id,f,v,c){return {e:uid(),t:nowT(),w:S.set.name||'',b:id,f,v,a:are
 function op(b,f,v){
   const r=S.recs[b.id]||{};let prev;
   if(f==='k')prev=r.k||null;else if(f==='ban')prev=!!r.ban;else if(f==='memo')prev=r.memo||'';
-  else if(f==='d')prev={date:v.date,on:!!(r.d&&r.d.includes(v.date))};
+  else if(f==='d')prev={date:v.date,on:!!(r.d&&r.d.includes(v.date)),n:(r.dm&&r.dm[v.date]&&r.dm[v.date][5])||1};
   const ev=mkEv(b.id,f,v);
   if(S.set.srv)S.q.push(ev);
   applyEvs([ev]);queueSync();
@@ -201,14 +220,14 @@ function recEvents(id,r,fb=Date.now()){
   if(r.k)E('k',r.k,ft('k'));
   if(r.ban)E('ban',true,ft('ban'));
   if(r.memo)E('memo',r.memo,ft('memo'));
-  if(r.dm){for(const d in r.dm)if(r.dm[d][0])E('d',{date:d,on:true},r.dm[d][1]>=1e12?r.dm[d][1]:fb,r.dm[d][3],r.dm[d][4])}
-  else for(const d of r.d||[])E('d',{date:d,on:true},ft('d'));
+  if(r.dm){for(const d in r.dm)if(r.dm[d][0])E('d',{date:d,on:true,n:r.dm[d][5]||1},r.dm[d][1]>=1e12?r.dm[d][1]:fb,r.dm[d][3],r.dm[d][4])}
+  else for(const d of r.d||[])E('d',{date:d,on:true,n:(r.dn&&r.dn[d])||1},ft('d'));
   return out;
 }
 function updateCount(){
-  const t=ymd(),mine=S.set.srv&&S.set.name;let n=0;
-  for(const id in S.recs){const r=S.recs[id];if(r.x||!r.dm||!r.dm[t]||!r.dm[t][0])continue;if(!mine||r.dm[t][3]===S.set.name)n++}
-  $('#count').textContent=`今日 ${n}件`;
+  const t=ymd(),mine=S.set.srv&&S.set.name;let n=0,m=0;
+  for(const id in S.recs){const r=S.recs[id];if(r.x||!r.dm||!r.dm[t]||!r.dm[t][0])continue;if(!mine||r.dm[t][3]===S.set.name){n++;m+=r.dm[t][5]||1}}
+  $('#count').textContent=`今日 ${n}件`+(m!==n?`（${m}枚）`:'');
 }
 
 let undo=null,toastTimer=0;
@@ -224,7 +243,7 @@ function stamp(b){
     if(r&&r.ban)return toast('投函禁止の建物です');
     const had=!!(r&&(r.d||[]).includes(today)),who=had&&r.dm[today][3];
     if(who&&S.set.name&&who!==S.set.name)return toast(`${who}さんが今日配っています（取り消すときは「くわしく」から）`);
-    toast(had?'今日の「配った」を取り消しました':'配った にしました',op(b,'d',{date:today,on:!had}));
+    toast(had?'今日の「配った」を取り消しました':`配った にしました（${S.set.n||1}枚）`,op(b,'d',{date:today,on:!had,n:S.set.n||1}));
   }else{
     const had=!!(r&&r.k==='o');
     toast(had?'「いそう」を消しました':'「いそう」にしました',op(b,'k',had?null:'o'));
@@ -233,7 +252,7 @@ function stamp(b){
 
 /* ---------- 建物の画面 ---------- */
 function openSheet(b){
-  flushMemo();$('#sMemo').blur();selected=b;$('#toast').hidden=true;fillSheet();$('#sheet').hidden=false;highlight();
+  pendN=S.set.n||1;flushMemo();$('#sMemo').blur();selected=b;$('#toast').hidden=true;fillSheet();$('#sheet').hidden=false;highlight();
   const h=$('#sheet').offsetHeight,pt=map.latLngToContainerPoint(b.c),visible=map.getSize().y+$('#bar').offsetHeight-h;
   if(pt.y>visible-50)map.panBy([0,pt.y-visible/2],{animate:true});
 }
@@ -243,6 +262,8 @@ function fillSheet(){
   $('#sSub').textContent=b.custom?'地図に建物がなかった場所':b.fl?`${b.fl}階建て（2021年調査）`:'';
   $$('#sKids button').forEach(x=>x.classList.toggle('on',r.k===x.dataset.k));
   const today=(r.d||[]).includes(ymd());
+  const e0=r.dm&&r.dm[ymd()],nn=today&&e0?(e0[5]||1):pendN;$('#sN').textContent=nn;
+  const aso=$('#sAs');aso.hidden=!isAdmin();aso.textContent=r.as?'配る予定から外す':'配る予定にする';aso.classList.toggle('on',!!r.as);
   $('#sDone').classList.toggle('on',today);$('#sDone').textContent=today?'✓ 今日 配った':'配った';$('#sDone').disabled=!!r.ban&&!today;
   $('#sBan').classList.toggle('on',!!r.ban);
   const d=r.d||[],who=x=>{const w=r.dm&&r.dm[x]&&r.dm[x][3];return jd(x)+(w?`（${w}）`:'')};
@@ -253,7 +274,14 @@ function fillSheet(){
 function closeSheet(){if($('#sheet').hidden)return;flushMemo();$('#sMemo').blur();$('#sheet').hidden=true;selected=null;highlight()}
 $('#sClose').onclick=closeSheet;
 $$('#sKids button').forEach(x=>x.onclick=()=>{const r=S.recs[selected.id]||{};op(selected,'k',r.k===x.dataset.k?null:x.dataset.k)});
-$('#sDone').onclick=()=>{const r=S.recs[selected.id]||{},t=ymd();op(selected,'d',{date:t,on:!(r.d&&r.d.includes(t))})};
+$('#sDone').onclick=()=>{const r=S.recs[selected.id]||{},t=ymd();op(selected,'d',{date:t,on:!(r.d&&r.d.includes(t)),n:pendN})};
+const stepN=dx=>{
+  const r=S.recs[selected.id]||{},t=ymd(),e=r.dm&&r.dm[t],has=!!(e&&e[0]);
+  const n=Math.min(9999,Math.max(1,(has?(e[5]||1):pendN)+dx));
+  if(has)op(selected,'d',{date:t,on:true,n});else{pendN=n;fillSheet()}
+};
+$('#sNm').onclick=()=>stepN(-1);$('#sNp').onclick=()=>stepN(1);
+$('#sAs').onclick=()=>{if(!isAdmin())return;const r=S.recs[selected.id]||{};asgSave([selected.id],!r.as,'建物')};
 $('#sBan').onclick=()=>{const r=S.recs[selected.id]||{};op(selected,'ban',!r.ban)};
 /* メモは、入力が止まってから1件のできごととして記録する */
 let memoP=null,memoTimer=0;
@@ -266,13 +294,14 @@ $('#sDel').onclick=()=>{
 };
 
 map.on('click',e=>{
+  if(mode==='as'){asTap(e.latlng);return}
   if(!$('#sheet').hidden){const b=map.getZoom()>=MINZ&&hit(e.latlng);if(b&&b!==selected)openSheet(b);else closeSheet();return}
   if(map.getZoom()<MINZ){map.setView(e.latlng,18);return}
   const b=hit(e.latlng);if(!b)return;
   if(mode==='view')openSheet(b);else stamp(b);
 });
 map.on('contextmenu',e=>{
-  if(map.getZoom()<MINZ)return;
+  if(mode==='as'||map.getZoom()<MINZ)return;
   const b=hit(e.latlng);if(b)return openSheet(b);
   if(!confirm('ここに地点を追加しますか？（地図に建物がない場合）'))return;
   const id='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),c=[+e.latlng.lat.toFixed(6),+e.latlng.lng.toFixed(6)];
@@ -281,10 +310,139 @@ map.on('contextmenu',e=>{
 });
 
 /* ---------- モード ---------- */
-const HELP={view:'建物をタップすると入力画面が出ます',o:'生徒がいそうな建物をどんどんタップ',done:'投函した建物をタップ'};
-function setMode(m){mode=m;closeSheet();$$('.modes button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));$('#modeHelp').textContent=HELP[m]}
+const HELP={view:'建物をタップすると入力画面が出ます',o:'生徒がいそうな建物をどんどんタップ',done:'投函した建物をタップ（オレンジ＝配る予定）',as:'管理者：配る建物を決めます'};
+function setMode(m){
+  if(m==='as'&&!isAdmin())m='view';
+  mode=m;closeSheet();$$('.modes button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));$('#modeHelp').textContent=HELP[m];
+  asUi();
+}
 $$('.modes button').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 $('#zin').onclick=()=>map.zoomIn(.5);$('#zout').onclick=()=>map.zoomOut(.5);
+
+
+/* ---------- 管理者：配る建物を決める ---------- */
+const RESID=b=>!!b&&(b.custom||b.t<=3);   /* 住宅（戸建て・共同住宅・店舗併用）だけを指定の対象にする */
+let asTool='area',asOn=true,bndG=null,asPoints=null;
+function updateAdmin(){
+  $('[data-mode=as]').hidden=!isAdmin();
+  if(!isAdmin()&&mode==='as')setMode('view');
+  const on=!!S.set.adm;
+  $('#admOff').hidden=!on;$('#admBox').hidden=on;
+  $('#admState').textContent=on?(S.set.admOk?'管理者です':'管理者コードが確認できません'):'';
+  const sa=$('#sAs');if(sa)sa.hidden=!isAdmin()||$('#sheet').hidden;
+  save();
+}
+function asUi(){
+  const on=mode==='as';
+  $('#asBar').hidden=!on;
+  $$('#asTools button').forEach(b=>b.classList.toggle('on',b.dataset.t===asTool));
+  $$('#asDir button').forEach(b=>b.classList.toggle('on',(b.dataset.on==='1')===asOn));
+  $('#lasso').hidden=!(on&&asTool==='lasso');
+  const help={area:'地図の町丁目をタップすると、その中の住宅をまとめて指定します',bld:'建物を1軒ずつタップして指定／解除します',lasso:'指でなぞって囲むと、中の住宅をまとめて指定します',pan:'地図を動かすだけ（指定はしません）'};
+  $('#asHelp').textContent=help[asTool];
+  showBounds(on&&asTool==='area');
+  if(on&&map.getZoom()<MINZ-1)toast('拡大すると建物の色が見えます');
+}
+async function showBounds(on){
+  if(!on){if(bndG)map.removeLayer(bndG);return}
+  if(!await loadAreas())return;
+  if(!bndG){
+    bndG=L.layerGroup();
+    for(const [name,v,rings] of areas)bndG.addLayer(L.polygon(rings,{renderer:areaR,pane:'areas',interactive:false,weight:2,color:'#e65100',dashArray:'6 5',fill:false,opacity:.8}));
+  }
+  if(mode==='as'&&asTool==='area')bndG.addTo(map);
+}
+$$('#asTools button').forEach(b=>b.onclick=()=>{asTool=b.dataset.t;asUi()});
+$$('#asDir button').forEach(b=>b.onclick=()=>{asOn=b.dataset.on==='1';asUi()});
+
+/* 指定（または解除）をできごととして記録する。500軒ごとに1件 */
+function asgSave(ids,on,label){
+  if(!isAdmin()){toast('管理者のみ使えます');return null}
+  ids=ids.filter(id=>{const r=S.recs[id];return on?!(r&&r.as):!!(r&&r.as)});
+  if(!ids.length){toast(on?'すでに配る予定です':'配る予定の建物がありません');return null}
+  const mk=(on2,list)=>{const out=[];for(let i=0;i<list.length;i+=500)out.push({e:uid(),t:nowT(),w:S.set.name||'',b:'g'+uid(),f:'asg',v:{on:on2,ids:list.slice(i,i+500),label:String(label||'').slice(0,40)},a:String(label||'').slice(0,40)});return out};
+  const run=(on2,list)=>{const evs=mk(on2,list);if(S.set.srv)S.q.push(...evs);applyEvs(evs);queueSync()};
+  run(on,ids);
+  toast(`${label}：${ids.length}軒を${on?'配る予定にしました':'配る予定から外しました'}`,()=>run(!on,ids));
+  return ids.length;
+}
+const inPoly=(poly,y,x)=>{let ins=false;for(let a=0,k=poly.length-1;a<poly.length;k=a++){const p=poly[a],q=poly[k];if((p[1]>x)!==(q[1]>x)&&y<(q[0]-p[0])*(x-p[1])/(q[1]-p[1])+p[0])ins=!ins}return ins};
+async function asTap(ll){
+  if(asTool==='pan'||asTool==='lasso')return;
+  if(asTool==='bld'){
+    if(map.getZoom()<MINZ){map.setView(ll,18);return}
+    const b=hit(ll);if(!b)return;
+    if(!RESID(b))return toast('住宅ではない建物です（店舗・工場など）');
+    const r=S.recs[b.id]||{};if(r.ban&&asOn)return toast('投函禁止の建物です');
+    asgSave([b.id],asOn,'建物');return;
+  }
+  if(!await loadAreas())return toast('町丁目のデータを読み込めませんでした');
+  const name=areaOf([ll.lat,ll.lng]);if(!name)return toast('この場所は町丁目の範囲外です');
+  const i=areas.findIndex(a=>a[0]===name),bx=areaBox[i],ids=[];
+  for(const b of B){
+    if(byId.get(b.id)!==b||!RESID(b))continue;
+    const [y,x]=b.c;if(y<bx[0]||y>bx[1]||x<bx[2]||x>bx[3])continue;
+    if(areaOf(b.c)!==name)continue;
+    const r=S.recs[b.id];if(asOn&&r&&(r.ban||r.x))continue;
+    ids.push(b.id);
+  }
+  const cand=ids.filter(id=>{const r=S.recs[id];return asOn?!(r&&r.as):!!(r&&r.as)});
+  if(!cand.length)return toast(asOn?`${name}は、すべて配る予定です（${ids.length}軒）`:`${name}に配る予定の建物はありません`);
+  hlG.clearLayers();hlG.addLayer(L.polygon(areas[i][2],{renderer:hlR,pane:'hl',interactive:false,color:'#e65100',weight:4,fill:false}));
+  const ok=confirm(`${name}の住宅 ${cand.length}軒を${asOn?'配る予定にしますか？':'配る予定から外しますか？'}`);
+  hlG.clearLayers();highlight();
+  if(ok)asgSave(ids,asOn,name);
+}
+/* なぞって囲む */
+const lasso=$('#lasso'),lctx=lasso.getContext('2d');
+function lassoFit(){const r=lasso.getBoundingClientRect();lasso.width=Math.round(r.width);lasso.height=Math.round(r.height)}
+addEventListener('resize',lassoFit);
+lasso.addEventListener('pointerdown',e=>{
+  if(asPoints){asPoints=null;lctx.clearRect(0,0,lasso.width,lasso.height);return}
+  lassoFit();lasso.setPointerCapture(e.pointerId);asPoints=[[e.clientX,e.clientY]];e.preventDefault();
+});
+lasso.addEventListener('pointermove',e=>{
+  if(!asPoints)return;const p=asPoints[asPoints.length-1];
+  if(Math.abs(e.clientX-p[0])+Math.abs(e.clientY-p[1])<3)return;
+  asPoints.push([e.clientX,e.clientY]);
+  lctx.clearRect(0,0,lasso.width,lasso.height);lctx.beginPath();asPoints.forEach((q,i)=>i?lctx.lineTo(q[0],q[1]):lctx.moveTo(q[0],q[1]));
+  lctx.closePath();lctx.fillStyle='rgba(230,81,0,.18)';lctx.fill();lctx.lineWidth=3;lctx.strokeStyle='#e65100';lctx.stroke();
+});
+lasso.addEventListener('pointercancel',()=>{asPoints=null;lctx.clearRect(0,0,lasso.width,lasso.height)});
+lasso.addEventListener('pointerup',async()=>{
+  const pts=asPoints;asPoints=null;
+  if(!pts||pts.length<8){lctx.clearRect(0,0,lasso.width,lasso.height);return}
+  if(map.getZoom()<MINZ){lctx.clearRect(0,0,lasso.width,lasso.height);toast('もっと拡大して囲んでください');return}
+  const poly=pts.map(q=>{const l=map.containerPointToLatLng(L.point(q[0],q[1]));return [l.lat,l.lng]});
+  const la=poly.map(p=>p[0]),lo=poly.map(p=>p[1]);
+  const bounds=L.latLngBounds([Math.min(...la),Math.min(...lo)],[Math.max(...la),Math.max(...lo)]);
+  const ids=[];
+  for(const b of inBounds(bounds)){
+    if(!RESID(b)||!inPoly(poly,b.c[0],b.c[1]))continue;
+    const r=S.recs[b.id];if(asOn&&r&&(r.ban||r.x))continue;ids.push(b.id);
+  }
+  const cand=ids.filter(id=>{const r=S.recs[id];return asOn?!(r&&r.as):!!(r&&r.as)});
+  await new Promise(r=>setTimeout(r,30));
+  if(!cand.length){lctx.clearRect(0,0,lasso.width,lasso.height);return toast(ids.length?(asOn?'囲んだ建物は、すべて配る予定です':'囲んだ建物に配る予定のものはありません'):'囲んだ中に住宅がありません')}
+  const ok=confirm(`囲んだ住宅 ${cand.length}軒を${asOn?'配る予定にしますか？':'配る予定から外しますか？'}`);
+  lctx.clearRect(0,0,lasso.width,lasso.height);
+  const cc=bounds.getCenter();
+  if(ok)asgSave(ids,asOn,areaOf([cc.lat,cc.lng])||'囲んだ範囲');
+});
+/* 管理者コード（設定画面） */
+function admMsg(t){$('#admMsg').textContent=t}
+$('#admOn').onclick=async()=>{
+  const c=$('#admCode').value.trim();
+  if(!S.set.srv)return admMsg('先に共有をはじめてください。');
+  if(!passOk(c))return admMsg('管理者コードの形が正しくありません。');
+  admMsg('確認しています…');
+  let j;try{j=await post(S.set.srv,{a:'ping',p:S.set.srv.p,ap:c})}catch(e){return admMsg('つながりませんでした。')}
+  if(!j||!j.ok)return admMsg('共有コードが確認できませんでした。');
+  if(typeof j.adm!=='boolean')return admMsg('共有シートのプログラムが古いままです（Apps Scriptを新しくしてください）。');
+  if(!j.adm)return admMsg('管理者コードが違います。');
+  S.set.adm=c;S.set.admOk=true;$('#admCode').value='';admMsg('管理者になりました。下の「指定」ボタンが使えます。');updateAdmin();
+};
+$('#admOff').onclick=()=>{if(!confirm('この端末の管理者をやめます（配る人として使えます）。'))return;S.set.adm='';S.set.admOk=false;admMsg('');updateAdmin()};
 
 /* ---------- 現在地 ---------- */
 let watch=null,follow=false,me=null;
@@ -349,6 +507,7 @@ async function showAreas(on){
   }
   if(S.set.areas)areaG.addTo(map);
 }
+$('#cN').onchange=e=>{const n=Math.min(99,Math.max(1,parseInt(e.target.value,10)||1));S.set.n=n;e.target.value=n;save()};
 $('#cAreas').onchange=e=>{S.set.areas=e.target.checked;save();showAreas(S.set.areas)};
 function setBase(){if(!map.hasLayer(osm))osm.addTo(map);document.getElementById('map').classList.toggle('pale',!!S.set.pale)}
 $('#cPale').onchange=e=>{S.set.pale=e.target.checked;save();setBase()};
@@ -360,29 +519,35 @@ function renderList(){
   const o=origin(),items=[];
   for(const [id,r] of Object.entries(S.recs)){
     const b=byId.get(id);if(!b||r.x)continue;
-    const ok=filter==='om'?(r.k==='o'||r.k==='m')&&!r.ban&&!recent(r):filter==='done'?!!lastDone(r):!!r.ban;
+    const ok=filter==='as'?isPending(r):filter==='om'?(r.k==='o'||r.k==='m')&&!r.ban&&!recent(r):filter==='done'?!!lastDone(r):!!r.ban;
     if(ok)items.push({b,r,m:map.distance(o,b.c)});
   }
   items.sort((a,b)=>filter==='done'?(lastDone(b.r)>lastDone(a.r)?1:lastDone(b.r)<lastDone(a.r)?-1:a.m-b.m):a.m-b.m);
-  $('#lNote').textContent=(filter==='om'?`60日以内に配っていない建物。`:'')+(filter==='done'?'新しい順。':`${me?'現在地':'地図の中心'}から近い順。`)+` ${items.length}件`;
+  $('#lNote').textContent=(filter==='as'?`管理者が「配る」と決めた建物のうち、まだ配っていないもの。`:'')+(filter==='om'?`60日以内に配っていない建物。`:'')+(filter==='done'?'新しい順。':`${me?'現在地':'地図の中心'}から近い順。`)+` ${items.length}件`;
   const box=$('#lItems');box.textContent='';
   for(const {b,r,m} of items.slice(0,100)){
     const el=document.createElement('button');el.className='item';
-    const i=document.createElement('i');i.style.background=r.ban?'#000':r.k?KCOL[r.k]:'#66bb6a';
+    const i=document.createElement('i');i.style.background=r.ban?'#000':isPending(r)?'#ff9800':r.k?KCOL[r.k]:'#66bb6a';
     const s=document.createElement('span');s.textContent=(b.custom?'追加した地点':TYPE[b.t])+(r.k?`・${KNAME[r.k]}`:'')+(r.memo?`　${r.memo}`:'');
     const d=document.createElement('em');d.textContent=filter==='done'?jd(lastDone(r)):m<1000?`${Math.round(m)}m`:`${(m/1000).toFixed(1)}km`;
     el.append(i,s,d);el.onclick=()=>{$('#panel').hidden=true;setFollow(false);setMode('view');map.setView(b.c,19,{animate:false});draw();openSheet(b)};
     box.append(el);
   }
-  if(!items.length){const p=document.createElement('p');p.className='muted';p.textContent=filter==='om'?'まだありません。地図で建物をタップして「いそう」「かも」を付けると、ここに近い順で並びます。':'まだありません。';box.append(p)}
+  if(!items.length){const p=document.createElement('p');p.className='muted';p.textContent=filter==='as'?'配る予定の建物はありません（管理者が指定すると、ここに近い順で並びます）。':filter==='om'?'まだありません。地図で建物をタップして「いそう」「かも」を付けると、ここに近い順で並びます。':'まだありません。';box.append(p)}
 }
-$('#menuBtn').onclick=()=>{closeSheet();$('#toast').hidden=true;renderList();$('#panel').hidden=false};
+let filterPicked=false;
+const pendingCount=()=>{let n=0;for(const id in S.recs)if(isPending(S.recs[id]))n++;return n};
+$('#menuBtn').onclick=()=>{
+  closeSheet();$('#toast').hidden=true;
+  if(!filterPicked){filter=pendingCount()?'as':'om';$$('#lFilter button').forEach(x=>x.classList.toggle('on',x.dataset.f===filter))}
+  renderList();$('#panel').hidden=false;
+};
 $('#pClose').onclick=()=>$('#panel').hidden=true;
 $$('.tabs button').forEach(b=>b.onclick=()=>{$$('.tabs button').forEach(x=>x.classList.toggle('on',x===b));$('#tList').hidden=b.dataset.tab!=='list';$('#tStat').hidden=b.dataset.tab!=='stat';$('#tSet').hidden=b.dataset.tab!=='set';if(b.dataset.tab==='stat')renderStat()});
-$$('#lFilter button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;$$('#lFilter button').forEach(x=>x.classList.toggle('on',x===b));renderList()});
+$$('#lFilter button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;filterPicked=true;$$('#lFilter button').forEach(x=>x.classList.toggle('on',x===b));renderList()});
 
 /* ---------- 控え ---------- */
-const plain=r=>{const o={d:(r.d||[]).slice(),u:r.u||0};if(r.k)o.k=r.k;if(r.ban)o.ban=true;if(r.memo)o.memo=r.memo;if(r.c)o.c=r.c;return o};
+const plain=r=>{const o={d:(r.d||[]).slice(),u:r.u||0};if(r.dm){const dn={};for(const d of o.d)if(r.dm[d]&&r.dm[d][5]>1)dn[d]=r.dm[d][5];if(Object.keys(dn).length)o.dn=dn}if(r.k)o.k=r.k;if(r.ban)o.ban=true;if(r.memo)o.memo=r.memo;if(r.c)o.c=r.c;return o};
 $('#bExport').onclick=async()=>{
   const name=`haifu-hikae-${ymd()}.json`,recs={};
   for(const [id,r] of Object.entries(S.recs))if(!r.x&&!isEmpty(r))recs[id]=plain(r);
@@ -399,6 +564,7 @@ $('#bExport').onclick=async()=>{
 function clean(id,r){
   if(!/^[\w.\-]{1,40}$/.test(id)||id==='__proto__'||!r||typeof r!=='object')return null;
   const o={d:Array.isArray(r.d)?r.d.filter(x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)).sort():[],u:+r.u||0};
+  if(r.dn&&typeof r.dn==='object'){o.dn={};for(const d of o.d){const n=parseInt(r.dn[d],10);if(n>1&&n<=9999)o.dn[d]=n}}
   if(['o','m','x'].includes(r.k))o.k=r.k;
   if(r.ban===true)o.ban=true;
   if(typeof r.memo==='string'&&r.memo)o.memo=r.memo.slice(0,200);
@@ -451,9 +617,10 @@ async function syncNow(){
   try{
     for(let i=0;i<40;i++){
       const sent=S.q.slice(0,300);
-      const j=await post(S.set.srv,{a:'sync',p:S.set.srv.p,evs:sent,cur:S.cur});
+      const j=await post(S.set.srv,{a:'sync',p:S.set.srv.p,ap:S.set.adm||undefined,evs:sent,cur:S.cur});
       if(!j||!j.ok){if(j&&j.error==='auth'){setSync('auth');return}throw new Error((j&&j.error)||'server')}
       if(j.rej)console.warn('サーバーが受け付けなかった件数',j.rej);
+      if(S.set.adm&&typeof j.adm==='boolean'&&S.set.admOk!==j.adm){S.set.admOk=j.adm;updateAdmin();if(!j.adm)toast('管理者コードが使えなくなりました。設定で入れ直してください')}
       S.q.splice(0,sent.length);S.cur=+j.cur||0;
       applyEvs(Array.isArray(j.evs)?j.evs:[]);save();
       if(!j.more&&!S.q.length)break;
@@ -488,6 +655,7 @@ function showShare(){
   const on=!!S.set.srv;
   $('#shOff').hidden=on;$('#shOn').hidden=!on;renderSync();
   if(on)$('#shCode').value=inviteOf();
+  $('#admSec').hidden=!on;
 }
 $('#shName').onchange=e=>{S.set.name=e.target.value.trim().slice(0,10);e.target.value=S.set.name;save();updateCount()};
 $('#shJoin').onclick=()=>{const s=parseInvite($('#shInvite').value);if(!s)return shMsg('招待コードの形が正しくありません。コピーし直してください。');joinWith(s)};
@@ -506,29 +674,54 @@ $('#shCopy').onclick=async()=>{
 };
 $('#shLeave').onclick=()=>{
   if(!confirm('共有をやめます。この端末の記録は残ります。'))return;
-  S.set.srv=null;save();showShare();shMsg('共有をやめました。');
+  S.set.srv=null;S.set.adm='';S.set.admOk=false;updateAdmin();showShare();shMsg('共有をやめました。');
 };
 
 /* ---------- 状況（いつ・どこに・誰が配ったか） ---------- */
 let statDays=7;
+const arCache=new Map();
+const areaCached=(id,b)=>{let a=arCache.get(id);if(a===undefined){a=areaOf(b&&b.c)||'（範囲外）';arCache.set(id,a)}return a};
 function renderStat(){
-  const rows=[];
-  for(const id in S.recs){const r=S.recs[id];if(r.x||!r.dm)continue;const b=byId.get(id);
-    for(const d in r.dm){const e=r.dm[d];if(!e[0])continue;rows.push({d,w:e[3]||'（名前なし）',a:e[4]||areaOf(b&&b.c)||'（範囲外）'})}}
+  const rows=[],prog=new Map();
+  for(const id in S.recs){
+    const r=S.recs[id];if(r.x)continue;const b=byId.get(id);
+    if(r.dm)for(const d in r.dm){const e=r.dm[d];if(!e[0])continue;rows.push({d,w:e[3]||'（名前なし）',a:e[4]||areaCached(id,b),n:e[5]||1})}
+    if(r.as&&!r.ban){
+      const a=areaCached(id,b);let p=prog.get(a);if(!p)prog.set(a,p={all:0,done:0});
+      p.all++;if(!isPending(r))p.done++;
+    }
+  }
   const inR=rows.filter(x=>statDays<0||daysAgo(x.d)<=statDays);
   const box=$('#stBody');box.textContent='';
-  const sect=(title,list)=>{
-    const h=document.createElement('h3');h.textContent=title;box.append(h);
-    if(!list.length){const p=document.createElement('p');p.className='muted';p.textContent='まだありません';box.append(p);return}
-    for(const t of list){const d=document.createElement('div');d.className='st';const a=document.createElement('span'),b=document.createElement('em');a.textContent=t[0];b.textContent=t[1];d.append(a,b);box.append(d)}
-  };
-  const cnt=(key)=>{const m=new Map();for(const x of inR){const k=key(x);m.set(k,(m.get(k)||0)+1)}return m};
-  $('#stTotal').textContent=`この期間に配った建物：${inR.length}件`;
-  sect('配った人',[...cnt(x=>x.w)].sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k,`${v}件`]));
-  const byDate=new Map();for(const x of inR){let m=byDate.get(x.d);if(!m)byDate.set(x.d,m=new Map());m.set(x.w,(m.get(x.w)||0)+1)}
-  sect('日にち',[...byDate].sort((a,b)=>a[0]<b[0]?1:-1).slice(0,31).map(([d,m])=>[jd(d),[...m.values()].reduce((a,b)=>a+b,0)+'件　'+[...m].map(([w,n])=>`${w}${n}`).join('・')]));
-  const last=new Map();for(const x of rows)if(!last.has(x.a)||last.get(x.a)<x.d)last.set(x.a,x.d);
-  sect('町丁目（件数／最後に配った日）',[...cnt(x=>x.a)].sort((a,b)=>(last.get(a[0])<last.get(b[0])?1:-1)).map(([k,v])=>[k,`${v}件　最後 ${jd(last.get(k))}`]));
+  const row=(a,b,cls,pct)=>{const d=document.createElement('div');d.className='st'+(cls?' '+cls:'');if(pct!=null)d.style.background=`linear-gradient(90deg,#c8e6c9 ${pct}%,transparent ${pct}%)`;const x=document.createElement('span'),y=document.createElement('em');x.textContent=a;y.textContent=b;d.append(x,y);box.append(d)};
+  const head=t=>{const h=document.createElement('h3');h.textContent=t;box.append(h)};
+  const none=()=>{const p=document.createElement('p');p.className='muted';p.textContent='まだありません';box.append(p)};
+  const sum=l=>l.reduce((a,x)=>a+x.n,0);
+  $('#stTotal').textContent=`この期間に配ったチラシ：${sum(inR)}枚（${inR.length}件）`;
+
+  if(prog.size){
+    head('配る予定の進み具合（町丁目ごと）');
+    const list=[...prog].sort((a,b)=>(b[1].all-b[1].done)-(a[1].all-a[1].done));
+    let A=0,D=0;for(const [,p] of list){A+=p.all;D+=p.done}
+    row('ぜんぶ',`${D}／${A}軒　${Math.round(D/A*100)}%`,'hd',Math.round(D/A*100));
+    for(const [k,p] of list)row(k,`${p.done}／${p.all}軒　${Math.round(p.done/p.all*100)}%`,'',Math.round(p.done/p.all*100));
+  }
+  head('いつ・どこに・何枚（日にち順）');
+  const byDate=new Map();
+  for(const x of inR){let m=byDate.get(x.d);if(!m)byDate.set(x.d,m=new Map());let c=m.get(x.a);if(!c)m.set(x.a,c={n:0,k:0,w:new Set()});c.n+=x.n;c.k++;c.w.add(x.w)}
+  if(!byDate.size)none();
+  for(const [d,m] of [...byDate].sort((a,b)=>a[0]<b[0]?1:-1).slice(0,31)){
+    let n=0,k=0;for(const c of m.values()){n+=c.n;k+=c.k}
+    row(jd(d),`${n}枚（${k}件）`,'hd');
+    for(const [a,c] of [...m].sort((p,q)=>q[1].n-p[1].n))row('　'+a,`${c.n}枚（${c.k}件）　${[...c.w].join('・')}`,'sub');
+  }
+  head('町丁目ごとの合計');
+  const by=(key)=>{const m=new Map();for(const x of inR){const k=key(x);let c=m.get(k);if(!c)m.set(k,c={n:0,k:0,last:''});c.n+=x.n;c.k++;if(x.d>c.last)c.last=x.d}return [...m]};
+  const A=by(x=>x.a).sort((p,q)=>q[1].n-p[1].n);if(!A.length)none();
+  for(const [k,c] of A)row(k,`${c.n}枚（${c.k}件）　最後 ${jd(c.last)}`);
+  head('配った人');
+  const W=by(x=>x.w).sort((p,q)=>q[1].n-p[1].n);if(!W.length)none();
+  for(const [k,c] of W)row(k,`${c.n}枚（${c.k}件）`);
 }
 $$('#stDays button').forEach(b=>b.onclick=()=>{statDays=+b.dataset.n;$$('#stDays button').forEach(x=>x.classList.toggle('on',x===b));renderStat()});
 
@@ -563,7 +756,7 @@ $$('#rmSeg button').forEach(b=>b.onclick=()=>setRoom(b.dataset.r,true));
   const v=S.set.view;
   if(!ROOMS[S.set.room])S.set.room='minami';
   map.setView(v?v.c:roomC(),v?v.z:18);setBase();roomPins();
-  $('#cAreas').checked=S.set.areas;$('#cPale').checked=S.set.pale;setMode('view');updateCount();
+  $('#cAreas').checked=S.set.areas;$('#cPale').checked=S.set.pale;$('#cN').value=S.set.n||1;updateAdmin();setMode('view');updateCount();
   await loadAreas();
   if(S.set.areas)showAreas(true);
   if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!standalone())$('#install').hidden=false;

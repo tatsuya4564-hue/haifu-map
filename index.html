@@ -27,6 +27,12 @@
 </header>
 <div id="hint" class="pill" hidden>拡大すると建物が出ます</div>
 <div id="legend" hidden></div>
+<canvas id="lasso" hidden></canvas>
+<div id="asBar" hidden>
+  <div class="seg" id="asTools"><button data-t="area" class="on">町丁目</button><button data-t="bld">1軒ずつ</button><button data-t="lasso">囲む</button><button data-t="pan">動かす</button></div>
+  <div class="seg" id="asDir"><button data-on="1" class="on">配る予定にする</button><button data-on="0">外す</button></div>
+  <div id="asHelp" class="muted"></div>
+</div>
 
 <div id="side">
   <button id="locBtn" class="fab">現在地</button>
@@ -40,6 +46,7 @@
     <button data-mode="view" class="on">くわしく<small>タップで入力</small></button>
     <button data-mode="o">いそう<small>タップで赤</small></button>
     <button data-mode="done">配った<small>タップで緑</small></button>
+    <button data-mode="as" hidden>指定<small>管理者</small></button>
   </div>
 </nav>
 
@@ -56,6 +63,7 @@
     <button id="sDone" class="big">配った</button>
     <button id="sBan" class="ban">投函禁止</button>
   </div>
+  <div class="row nrow"><span>枚数</span><button id="sNm" class="stp" aria-label="1枚へらす">−</button><b id="sN">1</b><button id="sNp" class="stp" aria-label="1枚ふやす">＋</button><button id="sAs" class="asb" hidden>配る予定にする</button></div>
   <div id="sHist" class="muted"></div>
   <textarea id="sMemo" rows="2" maxlength="200" placeholder="メモ（例：ポストは裏側）※名前や子どもの様子は書かない"></textarea>
   <button id="sDel" class="link" hidden>この追加した地点を削除</button>
@@ -63,9 +71,9 @@
 
 <section id="panel" hidden aria-label="一覧と設定">
   <div class="shead"><b>一覧・設定</b><button id="pClose" class="x" aria-label="閉じる">×</button></div>
-  <div class="tabs"><button data-tab="list" class="on">次に行く</button><button data-tab="stat">状況</button><button data-tab="set">設定</button></div>
+  <div class="tabs"><button data-tab="list" class="on">次に行く</button><button data-tab="stat">管理</button><button data-tab="set">設定</button></div>
   <div id="tList" class="tab">
-    <div class="seg" id="lFilter"><button data-f="om" class="on">いそう・かも</button><button data-f="done">配った</button><button data-f="ban">禁止</button></div>
+    <div class="seg" id="lFilter"><button data-f="as">配る予定</button><button data-f="om" class="on">いそう・かも</button><button data-f="done">配った</button><button data-f="ban">禁止</button></div>
     <div id="lNote" class="muted"></div>
     <div id="lItems"></div>
   </div>
@@ -102,6 +110,15 @@
     <div id="shMsg" class="muted"></div>
     <label class="sw"><span>町ごとの子どもの数で色分け<br><small>2020年国勢調査の0〜4歳</small></span><input type="checkbox" id="cAreas"></label>
     <label class="sw"><span>地図をうすい色にする（見やすくなります）</span><input type="checkbox" id="cPale"></label>
+    <label class="sw"><span>1軒に入れるチラシの枚数（ふだん）<br><small>集合住宅などは、建物の画面で変えられます</small></span><input type="number" id="cN" min="1" max="99" inputmode="numeric" class="num"></label>
+    <div id="admSec" hidden>
+      <h3>管理者</h3>
+      <p class="muted">配る建物やエリアを決める人だけが使います。管理者コードは、配る人には教えないでください。</p>
+      <div id="admState" class="muted"></div>
+      <div id="admBox"><input id="admCode" class="txt" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="管理者コード"><button id="admOn" class="wide">管理者になる</button></div>
+      <button id="admOff" class="link" hidden>管理者をやめる</button>
+      <div id="admMsg" class="muted"></div>
+    </div>
     <h3>記録の控え（バックアップ）</h3>
     <p class="muted">記録はこのiPhoneの中にあります（共有をしている場合はスプレッドシートにも残ります）。ときどき控えを「ファイル」に保存してください。</p>
     <button id="bExport" class="wide">控えを書き出す</button>
@@ -112,6 +129,7 @@
       <li><b>くわしく</b>：建物をタップ → 下の画面で入力（自動で保存）</li>
       <li><b>いそう</b>／<b>配った</b>：タップするだけで記録。もう一度タップで取り消し</li>
       <li>地図にない建物は、その場所を<b>長押し</b>して追加</li>
+      <li><b>オレンジ</b>＝管理者が「配る」と決めた建物。配ったら緑に変わります（「次に行く」の「配る予定」に近い順で出ます）</li>
       <li>色：赤＝いそう、黄＝かも、灰＝いなそう、緑の太枠＝配った（60日以内）、黒＝投函禁止。うすい灰色の建物は住宅以外（店舗・工場・学校など）や小さな建物です</li>
     </ul>
     <h3>データの出典と限界</h3>
