@@ -102,3 +102,5 @@ details{margin:8px 0}summary{font-size:15px;min-height:44px;line-height:44px}
 .st.sub{font-size:14px;color:#3a3a3c}
 .st em{flex:none;max-width:62%}
 #legend i.p{background:#ff9800}
+.admTag{background:#e65100;color:#fff;font-weight:700}
+button.primary{background:#1565c0;color:#fff;border-color:transparent;font-weight:700}

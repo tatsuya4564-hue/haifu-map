@@ -1,5 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+/* 管理者アプリ（admin.html）か、配る人のアプリ（index.html）か。記録の保存場所も分ける */
+const ROLE=document.documentElement.dataset.role==='admin'?'admin':'worker';
 const TYPE=['住宅（戸建て）','共同住宅','店舗併用住宅','店舗併用の共同住宅','建物（用途不明）','事務所・業務施設','店舗・商業施設','宿泊施設','官公庁','学校・病院など','運輸・倉庫','工場','その他の建物','小さな建物'];
 const KCOL={o:'#d32f2f',m:'#fbc02d',x:'#757575'},KNAME={o:'いそう',m:'かも',x:'いなそう'};
 const RECENT=60,MINZ=17,CELL=0.002;
@@ -12,7 +14,7 @@ const meshOf=c=>{const la=c[0]*1.5,lo=c[1]-100,a=Math.floor(la),b=Math.floor(lo)
 
 /* ---------- 保存 ---------- */
 let db=null,S={recs:{},set:{areas:false,pale:false,view:null,name:'',srv:null,mig:'',room:'minami',adm:'',admOk:false,n:1},q:[],cur:0};
-const openDB=()=>new Promise(res=>{try{const r=indexedDB.open('tap-map',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
+const openDB=()=>new Promise(res=>{try{const r=indexedDB.open(ROLE==='admin'?'tap-map-admin':'tap-map',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
 const idbGet=k=>new Promise(res=>{if(!db)return res(null);const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)});
 let saveWarned=false;
 function save(){
@@ -30,7 +32,7 @@ const recent=r=>{const l=lastDone(r);return !!l&&daysAgo(l)<=RECENT};
 /* 管理者が「配る予定」にした建物のうち、指定のあとにまだ配られていないもの */
 const lastDoneT=r=>{let m=0;if(r&&r.dm)for(const d in r.dm){const e=r.dm[d];if(e[0]&&e[1]>m)m=e[1]}return m};
 const isPending=r=>!!(r&&r.as&&!r.x&&!r.ban&&lastDoneT(r)<=((r.T&&r.T.as&&r.T.as[0])||0));
-const isAdmin=()=>!!(S.set.srv&&S.set.adm&&S.set.admOk);
+const isAdmin=()=>ROLE==='admin'&&!!(S.set.srv&&S.set.adm&&S.set.admOk);
 
 /* ---------- 建物 ---------- */
 let B=[],byId=new Map(),grid=new Map(),MESHES=new Set();
@@ -325,6 +327,7 @@ const RESID=b=>!!b&&(b.custom||b.t<=3);   /* 住宅（戸建て・共同住宅�
 let asTool='area',asOn=true,bndG=null,asPoints=null;
 function updateAdmin(){
   $('[data-mode=as]').hidden=!isAdmin();
+  if(ROLE!=='admin'){$('#admSec').hidden=true;return}
   if(!isAdmin()&&mode==='as')setMode('view');
   const on=!!S.set.adm;
   $('#admOff').hidden=!on;$('#admBox').hidden=on;
@@ -630,6 +633,32 @@ async function syncNow(){
 }
 function queueSync(){renderSync();if(!S.set.srv)return;clearTimeout(syncT);syncT=setTimeout(syncNow,1200)}
 const inviteOf=()=>'HM1.'+btoa(JSON.stringify({u:S.set.srv.u,p:S.set.srv.p}));
+/* つなぐためのURL。#j=…（配る人用）、#k=…（管理者用。管理者のコードが入る） */
+const b64d=t=>{t=t.replace(/-/g,'+').replace(/_/g,'/');while(t.length%4)t+='=';return atob(t)};
+const b64e=t=>btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function parseLink(t){
+  t=String(t||'').trim();
+  const m=t.match(/#([jk])=([\w\-+\/=]+)/)||t.match(/^([jk])=([\w\-+\/=]+)$/);
+  if(!m){const v=parseInvite(t);return v?{kind:'j',srv:v}:null}
+  try{
+    const o=JSON.parse(b64d(m[2]));if(!srvOk(o.u)||!passOk(o.p))return null;
+    const r={kind:m[1],srv:{u:o.u,p:o.p}};
+    if(m[1]==='k'){if(!passOk(o.ap))return null;r.ap=o.ap}
+    return r;
+  }catch(e){return null}
+}
+const workerUrl=()=>new URL('./',location.href).href+'#j='+b64e(JSON.stringify({u:S.set.srv.u,p:S.set.srv.p}));
+let pendingLink=null;
+/* 開いたURLに #j=／#k= があれば、つなぐ */
+async function useLink(lk,quiet){
+  if(!lk)return quiet?false:shMsg(ROLE==='admin'?'管理者用のURLではありません。スプレッドシートの「設定」B6のURLを使ってください。':'URLの形が正しくありません。管理者から届いたURLをそのまま貼ってください。');
+  if(ROLE==='admin'&&lk.kind!=='k')return shMsg('これは配る人用のURLです。管理者アプリには、スプレッドシートの「設定」B6のURLを使ってください。');
+  if(ROLE==='worker'&&lk.kind==='k'){alert('これは管理者用のURLです。配る人用のURLは、管理者アプリの「配る人用のURLを発行」で作れます。');return false}
+  const same=S.set.srv&&S.set.srv.u===lk.srv.u&&S.set.srv.p===lk.srv.p&&(ROLE!=='admin'||(S.set.adm===lk.ap&&S.set.admOk));
+  if(same)return true;
+  return joinWith(lk.srv,lk.ap);
+}
+function linkFromHash(){return location.hash.length>3?parseLink(location.hash):null}
 function parseInvite(t){
   try{
     t=String(t).replace(/\s+/g,'');if(!t.startsWith('HM1.'))return null;
@@ -637,43 +666,52 @@ function parseInvite(t){
   }catch(e){return null}
 }
 function shMsg(t){$('#shMsg').textContent=t}
-async function joinWith(srv){
-  if(!S.set.name){const n=prompt('配る人の名前を入れてください（ニックネームでOK）','');if(n)S.set.name=n.trim().slice(0,10)}
+async function joinWith(srv,ap){
+  if(!S.set.name){const n=prompt(ROLE==='admin'?'あなたの名前を入れてください（配るときの記録に付きます）':'あなたの名前を入れてください（ニックネームでOK）','');if(n)S.set.name=n.trim().slice(0,10)}
   $('#shName').value=S.set.name||'';
   shMsg('つないでいます…');
-  let j;try{j=await post(srv,{a:'ping',p:srv.p})}catch(e){return shMsg('つながりませんでした。電波と、URLが正しいか確認してください。')}
+  let j;try{j=await post(srv,{a:'ping',p:srv.p,ap:ap||undefined})}catch(e){return shMsg('つながりませんでした。電波を確認して、もう一度開いてください。')}
   if(!j||!j.ok)return shMsg(j&&j.error==='auth'?'共有コードが違います。':'共有シートの準備ができていません（Apps Scriptで「setup」を実行したか確認してください）。');
   const changed=!S.set.srv||S.set.srv.u!==srv.u;
   S.set.srv=srv;if(changed)S.cur=0;
+  if(ROLE==='admin'&&ap){S.set.adm=j.adm?ap:'';S.set.admOk=!!j.adm;updateAdmin();if(!j.adm)shMsg('管理者のコードが確認できませんでした。スプレッドシートの管理者用URLを開き直してください。')}
   if(S.set.mig!==srv.u){ /* いまの記録を、最初に1回だけ共有シートへ送る */
     for(const [id,r] of Object.entries(S.recs))S.q.push(...recEvents(id,r));
     S.set.mig=srv.u;
   }
-  save();shMsg('つながりました。記録を同期します。');showShare();syncNow();
+  save();if(!(ROLE==='admin'&&ap&&!j.adm))shMsg('つながりました。記録を同期します。');showShare();syncNow();
+  if(ROLE==='admin'&&S.set.admOk)toast('管理者アプリとしてつながりました');else if(ROLE==='worker')toast('つながりました。オレンジの建物に配ってください');
+  return true;
 }
 function showShare(){
   const on=!!S.set.srv;
   $('#shOff').hidden=on;$('#shOn').hidden=!on;renderSync();
-  if(on)$('#shCode').value=inviteOf();
-  $('#admSec').hidden=!on;
+  $('#admSec').hidden=!on||ROLE!=='admin';
 }
 $('#shName').onchange=e=>{S.set.name=e.target.value.trim().slice(0,10);e.target.value=S.set.name;save();updateCount()};
-$('#shJoin').onclick=()=>{const s=parseInvite($('#shInvite').value);if(!s)return shMsg('招待コードの形が正しくありません。コピーし直してください。');joinWith(s)};
+$('#shJoin').onclick=()=>useLink(parseLink($('#shInvite').value));
 $('#shMake').onclick=()=>{
   const u=$('#shUrl').value.trim(),p=$('#shPass').value.trim();
   if(!srvOk(u))return shMsg('URLが正しくありません。「https://script.google.com/macros/s/…/exec」の形です。');
   if(!passOk(p))return shMsg('共有コードが正しくありません。');
-  joinWith({u,p});
+  const ap=$('#shAdm')?$('#shAdm').value.trim():'';
+  if(ROLE==='admin'&&!passOk(ap))return shMsg('管理者コードが正しくありません。');
+  joinWith({u,p},ap);
 };
 $('#shNow').onclick=()=>{shMsg('');syncNow()};
 $('#sync').onclick=()=>{toast(S.q.length?`未送信が${S.q.length}件あります。同期します`:'同期します');syncNow()};
 $('#shCopy').onclick=async()=>{
-  const t=inviteOf();
-  try{await navigator.clipboard.writeText(t);shMsg('招待コードをコピーしました。LINEなどで共有する人に送ってください（他の人には見せないでください）。')}
-  catch(e){$('#shCode').select();shMsg('下の枠の文字を長押ししてコピーしてください。')}
+  if(ROLE!=='admin'||!S.set.srv)return;
+  const url=workerUrl();$('#shCode').value=url;$('#shCode').hidden=false;
+  if(navigator.share&&/iPhone|iPad|iPod|Android/.test(navigator.userAgent)){
+    try{await navigator.share({title:'配布マップ（配る人用）',text:'配布マップです。このURLを開いて、ホーム画面に追加してください。',url});shMsg('送る画面を閉じました。届いたら、相手がURLを開くだけで使えます。');return}
+    catch(e){if(e.name==='AbortError')return}
+  }
+  try{await navigator.clipboard.writeText(url);shMsg('配る人用のURLをコピーしました。LINEなどで配る人に送ってください（配る人以外には送らないでください）。')}
+  catch(e){$('#shCode').select();shMsg('下の枠のURLを長押ししてコピーしてください。')}
 };
 $('#shLeave').onclick=()=>{
-  if(!confirm('共有をやめます。この端末の記録は残ります。'))return;
+  if(!confirm(ROLE==='admin'?'この端末の管理者アプリの接続をやめます。（スプレッドシートの記録は消えません）':'共有をやめます。この端末の記録は残ります。'))return;
   S.set.srv=null;S.set.adm='';S.set.admOk=false;updateAdmin();showShare();shMsg('共有をやめました。');
 };
 
@@ -725,9 +763,23 @@ function renderStat(){
 }
 $$('#stDays button').forEach(b=>b.onclick=()=>{statDays=+b.dataset.n;$$('#stDays button').forEach(x=>x.classList.toggle('on',x===b));renderStat()});
 
+/* ---------- 管理者アプリと配る人のアプリの違い ---------- */
+function roleUi(){
+  const adm=ROLE==='admin';
+  document.body.classList.toggle('admin',adm);
+  $('[data-tab=stat]').hidden=!adm;
+  $('#shCopy').hidden=!adm;$('#shCode').hidden=true;
+  $('#shManual').hidden=!adm;
+  $('#shOffText').textContent=adm?'スプレッドシートのシート「設定」のB6にある「管理者アプリを開くURL」を、この端末で開いてください（開くだけでつながります）。うまくいかないときは、そのURLを下に貼ってください。':'管理者から届いたURLを開くと、自動でつながります。うまくいかないときは、届いたURLをコピーして下に貼ってください。';
+  $('#shInvite').placeholder=adm?'管理者アプリを開くURL':'管理者から届いたURL';
+  $('#shJoin').textContent='このURLでつなぐ';
+  $('#shTitle').textContent=adm?'スプレッドシートとの接続':'みんなの記録とつなぐ';
+  $('#shName').parentNode.firstChild.textContent=adm?'あなたの名前（配った記録に付きます）':'あなたの名前（ニックネーム可）';
+  updateAdmin();
+}
 /* ---------- 起動 ---------- */
 const standalone=()=>navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
-$('#iClose').onclick=()=>$('#install').hidden=true;
+$('#iClose').onclick=()=>{$('#install').hidden=true;if(pendingLink){const l=pendingLink;pendingLink=null;useLink(l,true)}};
 /* ---------- 教室（中心の切り替え） ---------- */
 const roomC=()=>(ROOMS[S.set.room]||ROOMS.minami).c;
 function roomPins(){
@@ -765,6 +817,13 @@ $$('#rmSeg button').forEach(b=>b.onclick=()=>setRoom(b.dataset.r,true));
     const j=await res.json();MESHES=new Set(j.meshes);decode(j.rows);
   }catch(e){alert('建物のデータを読み込めませんでした。電波のある場所で開き直してください。')}
   syncCustom();draw();showShare();setRoom(S.set.room,false);
+  roleUi();
+  const lk=linkFromHash();
+  if(lk){
+    if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!standalone()&&!$('#install').hidden)pendingLink=lk;  /* Safariでは、ホーム画面に追加してからつなぐ */
+    else useLink(lk,true);
+  }else if(!S.set.srv&&ROLE==='worker'&&$('#install').hidden)toast('管理者から届いたURLを開くと、みんなの記録とつながります');
+  addEventListener('hashchange',()=>{const l=linkFromHash();if(l)useLink(l,true)});
   if(!v&&!roomNote())toast(ROOMS[S.set.room].n+'のまわりの建物データは、まだ入っていません');$('#shName').value=S.set.name||'';
   map.on('moveend',()=>{draw();const c=map.getCenter();S.set.view={c:[c.lat,c.lng],z:map.getZoom()};clearTimeout(map._vt);map._vt=setTimeout(save,800)});
   document.body.dataset.ready='1';

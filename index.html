@@ -87,25 +87,26 @@
     <h3>教室（地図の中心）</h3>
     <div class="seg" id="rmSeg"><button data-r="minami" class="on">南教室</button><button data-r="itpon">植田教室</button></div>
     <div id="rmNote" class="muted"></div>
-    <h3>みんなで配るとき（共有）</h3>
+    <h3 id="shTitle">みんなの記録とつなぐ</h3>
     <label class="fld">配る人の名前（ニックネーム可）<input id="shName" maxlength="10" autocomplete="off" placeholder="例：田中"></label>
     <div id="shOff">
-      <p class="muted">配った記録を、共有のスプレッドシートに自動で集めます。すでに共有を始めている人から「招待コード」をもらって貼り付けてください。</p>
-      <textarea id="shInvite" rows="2" placeholder="招待コード（HM1. から始まる文字）"></textarea>
-      <button id="shJoin" class="wide">招待コードで参加する</button>
-      <details><summary>最初の1人（管理者）の設定</summary>
-        <p class="muted">スプレッドシート側の準備（手順書どおり）をしたあと、ウェブアプリのURLと共有コードを入れます。</p>
+      <p class="muted" id="shOffText"></p>
+      <textarea id="shInvite" rows="2" autocapitalize="off" spellcheck="false" placeholder=""></textarea>
+      <button id="shJoin" class="wide">このURLでつなぐ</button>
+      <details id="shManual" hidden><summary>手で入れる（URLが使えないとき）</summary>
+        <p class="muted">Apps Scriptの「デプロイを管理」にあるウェブアプリのURLと、シート「設定」の共有コード（B1）・管理者コード（B5）を入れます。</p>
         <input id="shUrl" class="txt" autocomplete="off" autocapitalize="off" placeholder="https://script.google.com/macros/s/…/exec">
         <input id="shPass" class="txt" autocomplete="off" autocapitalize="off" placeholder="共有コード">
-        <button id="shMake" class="wide">設定して共有を始める</button>
+        <input id="shAdm" class="txt" type="password" autocomplete="off" autocapitalize="off" placeholder="管理者コード">
+        <button id="shMake" class="wide">つなぐ</button>
       </details>
     </div>
     <div id="shOn" hidden>
       <p>状態：<b id="shState"></b></p>
       <button id="shNow" class="wide">今すぐ同期する</button>
-      <button id="shCopy" class="wide">招待コードをコピー（人に送る用）</button>
+      <button id="shCopy" class="wide primary">配る人用のURLを発行（LINEなどで送る）</button>
       <input id="shCode" class="txt" readonly>
-      <button id="shLeave" class="link">共有をやめる</button>
+      <button id="shLeave" class="link">接続をやめる</button>
     </div>
     <div id="shMsg" class="muted"></div>
     <label class="sw"><span>町ごとの子どもの数で色分け<br><small>2020年国勢調査の0〜4歳</small></span><input type="checkbox" id="cAreas"></label>
