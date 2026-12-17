@@ -367,7 +367,7 @@ function asUi(){
   $('#quadReset').hidden=!(on&&asTool==='quad'&&quadPts.length);
   $('#quadOk').hidden=!(on&&asTool==='quad'&&quadPts.length>=4);if(on&&asTool==='quad'&&quadPts.length>=4)quadCount();
   drawPins();
-  const help={area:'町丁目をタップ → 中の住宅がまとめてオレンジに',bld:'建物をタップ → 1軒ずつオレンジに',quad:quadPts.length>=4?'点を指で動かして形を直せます。よければ「確定」':`四角の角を4つ、地図で押す（あと${4-quadPts.length}点）`,pin:'地図を押すとピンを刺して、問い合わせを登録します。ピンを押すと見直し・削除'};
+  const help={area:'町丁目をタップ → 中の住宅がまとめてオレンジに',bld:'建物をタップ → 1軒ずつオレンジに',quad:quadPts.length>=4?'点を指で動かして形を直せます。よければ「確定」':`四角の角を4つ、地図で押す（あと${4-quadPts.length}点）`,pin:'住所から、または地図を押してピンを刺します。ピンを押すと見直し・削除、ドラッグで場所を直せます'};
   $('#asHelp').textContent=help[asTool];
   showBounds(on&&asTool==='area');
   if(on&&map.getZoom()<MINZ-1&&asTool!=='area')toast('拡大すると建物の色が見えます');
@@ -384,6 +384,7 @@ async function showBounds(on){
 $$('.amodes button').forEach(b=>b.onclick=()=>{
   if(!isAdmin())return;
   if(b.dataset.t==='list'){openAreaList();return}
+  if(b.dataset.t==='pin'){asTool='pin';setMode('as');openPin(null,null);return}
   asTool=b.dataset.t;setMode('as');
 });
 $$('#asDir button').forEach(b=>b.onclick=()=>{asOn=b.dataset.on==='1';asUi()});
@@ -402,7 +403,7 @@ function asgSave(ids,on,label){
 const inPoly=(poly,y,x)=>{let ins=false;for(let a=0,k=poly.length-1;a<poly.length;k=a++){const p=poly[a],q=poly[k];if((p[1]>x)!==(q[1]>x)&&y<(q[0]-p[0])*(x-p[1])/(q[1]-p[1])+p[0])ins=!ins}return ins};
 async function asTap(ll){
   if(asTool==='quad'){quadAdd(ll);return}
-  if(asTool==='pin'){openPin(null,[ll.lat,ll.lng]);return}
+  if(asTool==='pin'){if(pinPick&&pinEdit){pinPick=false;pinPlace([ll.lat,ll.lng]);$('#pnWhere').textContent='地図で押した場所にピンを置きました';$('#pinBox').hidden=false;return}openPin(null,[ll.lat,ll.lng]);return}
   if(asTool==='bld'){
     if(map.getZoom()<MINZ){map.setView(ll,MINZ+1);return}
     const b=hit(ll);if(!b)return;
@@ -518,22 +519,57 @@ const segVal=id=>{const b=$(id+' button.on');return b?b.textContent:''};
 function openPin(id,c){
   if(ROLE!=='admin'||!isAdmin())return;
   const p=id?S.pins[id]:null;if(id&&(!p||p.del))return;
+  if(pinEdit&&pinEdit.tmp)pinG.removeLayer(pinEdit.tmp);
   pinEdit={id:id||('q'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)),c:p?p.c:c};
   $('#pnTitle').textContent=p?'問い合わせ（見直し）':'問い合わせを登録';
-  $('#pnArea').textContent=(areaOf(pinEdit.c)||'町丁目の範囲外')+(p&&p.w?`　登録：${p.w}`:'');
+  $('#pnArea').textContent=pinEdit.c?(areaOf(pinEdit.c)||'町丁目の範囲外')+(p&&p.w?`　登録：${p.w}`:''):'';
   $('#pnDate').value=p?p.date:ymd();
   segFill('#pnGrade',PIN_OPTS.grade,p?p.grade:'');segFill('#pnVia',PIN_OPTS.via,p?p.via:'');segFill('#pnRes',PIN_OPTS.res,p?p.res:'検討中');
   $('#pnMemo').value=p?p.memo:'';$('#pnDel').hidden=!p;
+  $('#pnAddrRow').hidden=!!p;$('#pnAddr').value='';$('#pnHits').textContent='';
+  $('#pnWhere').textContent=p?'':c?'地図で押した場所にピンを置きました':'住所を入れて「探す」を押してください';
   $('#pinBox').hidden=false;
-  if(!p){pinG.addLayer(pinEdit.tmp=L.marker(c,{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'qpin new',html:'<b><i>問</i></b>',iconSize:[34,42],iconAnchor:[17,40]})}))}
+  if(!p&&c)pinPlace(c);
+  if(!p&&!c)setTimeout(()=>$('#pnAddr').focus(),80);
 }
-function closePin(){if(pinEdit&&pinEdit.tmp)pinG.removeLayer(pinEdit.tmp);pinEdit=null;$('#pinBox').hidden=true}
+function pinPlace(c){
+  pinEdit.c=c;
+  if(pinEdit.tmp)pinG.removeLayer(pinEdit.tmp);
+  pinG.addLayer(pinEdit.tmp=L.marker(c,{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'qpin new',html:'<b><i>問</i></b>',iconSize:[34,42],iconAnchor:[17,40]})}));
+  $('#pnArea').textContent=areaOf(c)||'町丁目の範囲外';
+}
+/* 住所からピンの場所を探す（国土地理院の住所検索。住所の文字は保存しない） */
+async function pinFind(){
+  const q0=$('#pnAddr').value.trim().replace(/\s+/g,'');if(!q0)return;
+  const c0=ROOMS[S.set.room].c,hits=$('#pnHits');hits.textContent='';$('#pnWhere').textContent='探しています…';
+  const near=x=>map.distance(c0,[x.geometry.coordinates[1],x.geometry.coordinates[0]])<20000;
+  const ask=async q=>{const r=await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q='+encodeURIComponent(q),{credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw 0;const j=await r.json();return Array.isArray(j)?j.filter(near):[]};
+  let list;
+  try{list=await ask(q0);if(!list.length&&!/名古屋|愛知/.test(q0))list=await ask('名古屋市'+q0)}
+  catch(e){$('#pnWhere').textContent='住所を探せませんでした（電波を確認）。地図で場所を押すこともできます';return}
+  if(!list.length){$('#pnWhere').textContent='見つかりませんでした。番地まで入れるか、地図で場所を押してください';return}
+  list.sort((a,b)=>map.distance(c0,[a.geometry.coordinates[1],a.geometry.coordinates[0]])-map.distance(c0,[b.geometry.coordinates[1],b.geometry.coordinates[0]]));
+  const go=x=>{
+    const c=[x.geometry.coordinates[1],x.geometry.coordinates[0]];
+    pinPlace(c);map.setView(c,18,{animate:false});hits.textContent='';
+    $('#pnWhere').textContent=`「${x.properties.title.replace(/^愛知県/,'')}」にピンを置きました。ずれていたら、保存のあとドラッグで直せます`;
+  };
+  if(list.length===1)return go(list[0]);
+  $('#pnWhere').textContent='どれですか？';
+  for(const x of list.slice(0,6)){const b=document.createElement('button');b.type='button';b.textContent=x.properties.title.replace(/^愛知県/,'');b.onclick=()=>go(x);hits.append(b)}
+}
+$('#pnFind').onclick=pinFind;
+$('#pnAddr').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();pinFind()}};
+$('#pnMapPick').onclick=()=>{$('#pinBox').hidden=true;toast('地図で場所を押してください');pinPick=true};
+let pinPick=false;
+function closePin(){if(pinEdit&&pinEdit.tmp)pinG.removeLayer(pinEdit.tmp);pinEdit=null;pinPick=false;$('#pinBox').hidden=true}
 function savePin(id,v){
   const ev={e:uid(),t:nowT(),w:S.set.name||'',b:id,f:'inq',v,a:v?String(areaOf(v.c)||'').slice(0,40):''};
   if(S.set.srv)S.q.push(ev);applyEvs([ev]);applyInq.t&&(clearTimeout(applyInq.t),drawPins(),save());queueSync();
 }
 $('#pnSave').onclick=()=>{
   if(!pinEdit)return;
+  if(!pinEdit.c)return toast('住所を探すか、「地図で場所を選ぶ」でピンの場所を決めてください');
   const d=$('#pnDate').value;if(!/^\d{4}-\d\d-\d\d$/.test(d))return toast('日付を入れてください');
   const id=pinEdit.id,c=pinEdit.c;closePin();
   savePin(id,{c,date:d,grade:segVal('#pnGrade'),via:segVal('#pnVia'),res:segVal('#pnRes'),memo:$('#pnMemo').value.trim().slice(0,200)});
@@ -990,7 +1026,7 @@ const GUIDE={
     '<b>「一覧から」</b>は町の名前から選べます。<b>「4点で囲む」</b>は、四角の角を4つ地図で押すと、その中の家がオレンジになります',
     'まちがえたら下の<b>「元に戻す」</b>。まとめて外すときは上の<b>「外す」</b>に切り替えます',
     '配る人には、<b>「一覧・設定」→「設定」→「配る人用のURLを発行」</b>でLINEに送ります',
-    '問い合わせがあったら<b>「問い合わせ」</b>を押して、その家の場所を地図で押すとピンを刺して登録できます（名前・電話番号は書かない）',
+    '問い合わせがあったら<b>「問合せ」</b>を押して住所を入れると、その場所にピンが刺さります（名前・電話番号は書かない。住所はピンの場所を探すだけで、保存しません）',
     '<b>「一覧・設定」→「管理」</b>で、いつ・どこに・何枚配ったか、問い合わせの数が見られます']
 };
 function showGuide(force){

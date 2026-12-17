@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#ffffff">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://msearch.gsi.go.jp; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'">
 <title>配布マップ 管理者</title>
 <link rel="manifest" href="admin.webmanifest">
 <link rel="apple-touch-icon" href="icon-admin-180.png">
@@ -64,6 +64,13 @@
 <div id="pinBox" hidden><div class="pbox">
   <h2 id="pnTitle">問い合わせを登録</h2>
   <div id="pnArea" class="muted"></div>
+  <div id="pnAddrRow">
+    <div class="pl">住所（ピンを刺す場所を探します。住所は保存しません）</div>
+    <div class="arow3"><input id="pnAddr" class="txt" type="search" enterkeyhint="search" autocomplete="off" placeholder="例：南区弥生町229"><button id="pnFind" type="button" class="primary">探す</button></div>
+    <div id="pnHits" class="hits"></div>
+    <button id="pnMapPick" type="button" class="link">住所でなく、地図で場所を選ぶ</button>
+  </div>
+  <div id="pnWhere" class="muted"></div>
   <label class="fld">問い合わせの日<input id="pnDate" type="date" class="txt"></label>
   <div class="pl">学年</div><div class="chips" id="pnGrade"></div>
   <div class="pl">問い合わせの方法</div><div class="chips" id="pnVia"></div>

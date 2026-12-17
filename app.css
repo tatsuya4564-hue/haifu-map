@@ -188,3 +188,11 @@ body.admin #guide li{font-size:16px;padding-top:6px;padding-bottom:6px}
 #pnDel{display:block;margin:10px auto 0}
 #pnDel[hidden]{display:none}
 .qpin i{transform:rotate(45deg);font-style:normal;display:block}
+#pnAddrRow[hidden]{display:none}
+.arow3{display:flex;gap:8px}
+.arow3 .txt{flex:1;min-width:0;height:48px;font-size:17px}
+.arow3 button{height:48px;padding:0 18px;font-size:17px}
+.hits{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.hits button{height:46px;text-align:left;padding:0 12px;font-size:16px}
+#pnWhere{margin-top:6px;font-size:14px;color:#1b5e20}
+#pnMapPick{margin-top:4px;font-size:14px}
