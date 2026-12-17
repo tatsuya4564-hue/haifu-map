@@ -33,6 +33,7 @@
 <div id="asBar" hidden>
   <div class="seg" id="asDir"><button data-on="1" class="on">配る予定にする</button><button data-on="0">外す</button></div>
   <div id="asHelp" class="muted"></div>
+  <button id="quadOk" class="primary" hidden>この範囲で確定</button>
   <button id="quadReset" class="link" hidden>押した点を消して、やり直す</button>
 </div>
 
@@ -55,10 +56,22 @@
     <button data-t="quad">4点で囲む<small>角を4つ押す</small></button>
     <button data-t="bld">1軒ずつ<small>タップで指定</small></button>
     <button data-t="list">一覧から<small>名前で選ぶ</small></button>
+    <button data-t="pin" class="pinb">問合せ<small>ピンを刺す</small></button>
   </div>
   <div id="admWarn" hidden><span>スプレッドシートとつながっていません</span><button id="admWarnBtn">つなぐ</button></div>
 </nav>
 
+<div id="pinBox" hidden><div class="pbox">
+  <h2 id="pnTitle">問い合わせを登録</h2>
+  <div id="pnArea" class="muted"></div>
+  <label class="fld">問い合わせの日<input id="pnDate" type="date" class="txt"></label>
+  <div class="pl">学年</div><div class="chips" id="pnGrade"></div>
+  <div class="pl">問い合わせの方法</div><div class="chips" id="pnVia"></div>
+  <div class="pl">いまの状況</div><div class="chips" id="pnRes"></div>
+  <label class="fld">メモ<textarea id="pnMemo" rows="2" maxlength="200" placeholder="例：英語に興味あり。※名前・電話番号・住所は書かないでください"></textarea></label>
+  <div class="arow2"><button id="pnClose">閉じる</button><button id="pnSave" class="primary">保存</button></div>
+  <button id="pnDel" class="link" hidden>このピンを削除</button>
+</div></div>
 <div id="guide" hidden><div class="gbox"><h2 id="guideTitle">使い方</h2><ol id="guideList"></ol><button id="guideOk" class="primary">わかった</button></div></div>
 <div id="ask" hidden><div class="abox"><p id="askMsg"></p><input id="askIn" class="txt" autocomplete="off" maxlength="10"><div class="arow2"><button id="askNo">やめる</button><button id="askOk" class="primary">OK</button></div></div></div>
 <div id="toast" hidden><span></span><button>元に戻す</button></div>

@@ -1,5 +1,5 @@
 'use strict';
-const APP='app-13';
+const APP='app-14';
 const FILES=['./','app.css','app.js','leaflet.css','leaflet.js','buildings9.json','areas9.json','manifest.webmanifest','admin.html','admin.webmanifest','icon-admin-180.png','icon-admin-192.png','icon-180.png','icon-192.png','LICENSE-leaflet.txt'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(APP).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('app-')&&k!==APP).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

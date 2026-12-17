@@ -16,7 +16,7 @@ const meshOf=c=>{const la=c[0]*1.5,lo=c[1]-100,a=Math.floor(la),b=Math.floor(lo)
   return String(a)+String(b)+r2+q2+Math.floor((r-r2)*10)+Math.floor((q-q2)*10)};
 
 /* ---------- 保存 ---------- */
-let db=null,S={recs:{},set:{areas:false,pale:false,view:null,name:'',srv:null,mig:'',room:'minami',adm:'',admOk:false,n:1},q:[],cur:0};
+let db=null,S={recs:{},set:{areas:false,pale:false,view:null,name:'',srv:null,mig:'',room:'minami',adm:'',admOk:false,n:1},q:[],cur:0,pins:{}};
 const openDB=()=>new Promise(res=>{try{const r=indexedDB.open(ROLE==='admin'?'tap-map-admin':'tap-map',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
 const idbGet=k=>new Promise(res=>{if(!db)return res(null);const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)});
 let saveWarned=false;
@@ -138,7 +138,7 @@ let lastT=0;
 const nowT=()=>{const t=Date.now();lastT=t>lastT?t:lastT+1;return lastT};
 const uid=()=>nowT().toString(36)+Math.random().toString(36).slice(2,8);
 const newer=(o,t,e)=>!o||t>o[0]||(t===o[0]&&e>o[1]);
-const KINDS=['k','ban','memo','d','c','del','asg'];
+const KINDS=['k','ban','memo','d','c','del','asg','inq'];
 const cOf=id=>{const b=byId.get(id);return b?b.c:(S.recs[id]&&S.recs[id].c)||null};
 
 /* 昔の記録（時刻の情報がないもの）を新しい形にそろえる */
@@ -162,11 +162,25 @@ function applyAsg(ev){
   }
   return out.length?out:false;
 }
+/* 問い合わせのピン（管理者だけ）。ピンごとに、あとの時刻が勝つ */
+function applyInq(ev){
+  const p=S.pins[ev.b];if(p&&!newer(p.T,ev.t,ev.e))return false;
+  const v=ev.v;
+  if(v===null)S.pins[ev.b]={del:1,T:[ev.t,ev.e]};
+  else{
+    if(!v||!Array.isArray(v.c)||v.c.length!==2||!isFinite(v.c[0])||!isFinite(v.c[1])||!/^\d{4}-\d\d-\d\d$/.test(v.date))return false;
+    const s2=(x,n)=>typeof x==='string'?x.slice(0,n):'';
+    S.pins[ev.b]={c:[+v.c[0],+v.c[1]],date:v.date,grade:s2(v.grade,10),via:s2(v.via,10),res:s2(v.res,10),memo:s2(v.memo,200),a:s2(ev.a,40),w:s2(ev.w,20),T:[ev.t,ev.e]};
+  }
+  clearTimeout(applyInq.t);applyInq.t=setTimeout(()=>{drawPins();save()},50);
+  return false;
+}
 /* できごとを1件反映する。変わったら、変わった建物のIDの配列（なければ false） */
 function applyEv(ev){
   if(!ev||typeof ev!=='object'||typeof ev.b!=='string'||!/^[\w.\-]{1,40}$/.test(ev.b)||ev.b==='__proto__')return false;
   if(typeof ev.e!=='string'||!(ev.t>=1e12)||!KINDS.includes(ev.f))return false;
   if(ev.f==='asg')return applyAsg(ev);
+  if(ev.f==='inq')return applyInq(ev);
   const had=S.recs[ev.b],r=had||{d:[]};normalize(r);
   const T=r.T,f=ev.f,t=ev.t,e=ev.e;
   if(r.x&&f!=='del')return false;
@@ -351,7 +365,9 @@ function asUi(){
   $('#lasso').hidden=true;
   if(!(on&&asTool==='quad'))quadClear();
   $('#quadReset').hidden=!(on&&asTool==='quad'&&quadPts.length);
-  const help={area:'町丁目をタップ → 中の住宅がまとめてオレンジに',bld:'建物をタップ → 1軒ずつオレンジに',quad:quadPts.length>=4?'囲んだ中の住宅を指定しました。続けて別の四角も囲めます':`四角の角を4つ、地図で押す（あと${4-quadPts.length}点）`};
+  $('#quadOk').hidden=!(on&&asTool==='quad'&&quadPts.length>=4);if(on&&asTool==='quad'&&quadPts.length>=4)quadCount();
+  drawPins();
+  const help={area:'町丁目をタップ → 中の住宅がまとめてオレンジに',bld:'建物をタップ → 1軒ずつオレンジに',quad:quadPts.length>=4?'点を指で動かして形を直せます。よければ「確定」':`四角の角を4つ、地図で押す（あと${4-quadPts.length}点）`,pin:'地図を押すとピンを刺して、問い合わせを登録します。ピンを押すと見直し・削除'};
   $('#asHelp').textContent=help[asTool];
   showBounds(on&&asTool==='area');
   if(on&&map.getZoom()<MINZ-1&&asTool!=='area')toast('拡大すると建物の色が見えます');
@@ -386,6 +402,7 @@ function asgSave(ids,on,label){
 const inPoly=(poly,y,x)=>{let ins=false;for(let a=0,k=poly.length-1;a<poly.length;k=a++){const p=poly[a],q=poly[k];if((p[1]>x)!==(q[1]>x)&&y<(q[0]-p[0])*(x-p[1])/(q[1]-p[1])+p[0])ins=!ins}return ins};
 async function asTap(ll){
   if(asTool==='quad'){quadAdd(ll);return}
+  if(asTool==='pin'){openPin(null,[ll.lat,ll.lng]);return}
   if(asTool==='bld'){
     if(map.getZoom()<MINZ){map.setView(ll,MINZ+1);return}
     const b=hit(ll);if(!b)return;
@@ -420,19 +437,26 @@ let quadPts=[];const quadG=L.layerGroup().addTo(map);
 function quadDraw(){
   quadG.clearLayers();
   const pts=quadSorted();
-  if(pts.length>=2)quadG.addLayer(L.polygon(pts,{renderer:hlR,pane:'hl',interactive:false,color:'#e65100',weight:3,dashArray:pts.length<4?'6 6':null,fillColor:'#ff9800',fillOpacity:pts.length<4?.08:.2}));
-  quadPts.forEach((p,i)=>quadG.addLayer(L.marker(p,{interactive:false,pane:'hl',icon:L.divIcon({className:'qpt',html:String(i+1),iconSize:[30,30],iconAnchor:[15,15]})})));
+  const four=quadPts.length>=4;
+  quadPts.forEach((p,i)=>{
+    const m=L.marker(p,{interactive:four,draggable:four,pane:'hl',icon:L.divIcon({className:'qpt'+(four?' drag':''),html:String(i+1),iconSize:four?[40,40]:[30,30],iconAnchor:four?[20,20]:[15,15]})});
+    if(four){
+      m.on('drag',e=>{const l=e.target.getLatLng();quadPts[i]=[l.lat,l.lng];quadPoly()});
+      m.on('dragend',()=>{quadPoly();quadCount()});
+    }
+    quadG.addLayer(m);
+  });
+  quadPoly();
 }
-/* 押した順に関係なく、ねじれない四角にする（中心から見た角度の順） */
-function quadSorted(){
-  if(quadPts.length<3)return quadPts.slice();
-  const cy=quadPts.reduce((a,p)=>a+p[0],0)/quadPts.length,cx=quadPts.reduce((a,p)=>a+p[1],0)/quadPts.length;
-  return quadPts.slice().sort((a,b)=>Math.atan2(a[0]-cy,(a[1]-cx)*Math.cos(cy*Math.PI/180))-Math.atan2(b[0]-cy,(b[1]-cx)*Math.cos(cy*Math.PI/180)));
+let quadPolyL=null;
+function quadPoly(){
+  if(quadPolyL){quadG.removeLayer(quadPolyL);quadPolyL=null}
+  const pts=quadSorted();if(pts.length<2)return;
+  quadPolyL=L.polygon(pts,{renderer:hlR,pane:'hl',interactive:false,color:'#e65100',weight:3,dashArray:pts.length<4?'6 6':null,fillColor:'#ff9800',fillOpacity:pts.length<4?.08:.2});
+  quadG.addLayer(quadPolyL);
 }
-function quadClear(){quadPts=[];quadG.clearLayers();const q=$('#quadReset');if(q)q.hidden=true}
-function quadAdd(ll){
-  quadPts.push([ll.lat,ll.lng]);quadDraw();
-  if(quadPts.length<4){asUi();return}
+/* 四角の中の住宅 */
+function quadIds(){
   const poly=quadSorted(),la=poly.map(p=>p[0]),lo=poly.map(p=>p[1]);
   const bounds=L.latLngBounds([Math.min(...la),Math.min(...lo)],[Math.max(...la),Math.max(...lo)]);
   const ids=[];
@@ -440,13 +464,88 @@ function quadAdd(ll){
     if(!RESID(b)||!inPoly(poly,b.c[0],b.c[1]))continue;
     const r=S.recs[b.id];if(asOn&&r&&(r.ban||r.x))continue;ids.push(b.id);
   }
-  const cc=bounds.getCenter();
-  const n=ids.length?asgSave(ids,asOn,areaOf([cc.lat,cc.lng])||'囲んだ範囲'):null;
-  if(!ids.length)toast('囲んだ中に住宅がありません');
-  asUi();
-  setTimeout(()=>{quadClear();asUi()},n?1200:300);
+  return {ids,c:bounds.getCenter()};
 }
+function quadCount(){
+  const {ids}=quadIds();
+  const n=ids.filter(id=>{const r=S.recs[id];return asOn?!(r&&r.as):!!(r&&r.as)}).length;
+  $('#quadOk').textContent=`この範囲で確定（${n}軒を${asOn?'配る予定に':'外す'}）`;
+}
+/* 押した順に関係なく、ねじれない四角にする（中心から見た角度の順） */
+function quadSorted(){
+  if(quadPts.length<3)return quadPts.slice();
+  const cy=quadPts.reduce((a,p)=>a+p[0],0)/quadPts.length,cx=quadPts.reduce((a,p)=>a+p[1],0)/quadPts.length;
+  return quadPts.slice().sort((a,b)=>Math.atan2(a[0]-cy,(a[1]-cx)*Math.cos(cy*Math.PI/180))-Math.atan2(b[0]-cy,(b[1]-cx)*Math.cos(cy*Math.PI/180)));
+}
+function quadClear(){quadPts=[];quadG.clearLayers();quadPolyL=null;const q=$('#quadReset');if(q)q.hidden=true;const k=$('#quadOk');if(k)k.hidden=true}
+function quadAdd(ll){
+  if(quadPts.length>=4){toast('点を指で動かして形を直し、「この範囲で確定」を押してください');return}
+  quadPts.push([ll.lat,ll.lng]);quadDraw();
+  if(quadPts.length>=4)quadCount();
+  asUi();
+}
+function quadOk(){
+  if(quadPts.length<4)return;
+  const {ids,c}=quadIds();
+  const n=ids.length?asgSave(ids,asOn,areaOf([c.lat,c.lng])||'囲んだ範囲'):null;
+  if(!ids.length)toast('囲んだ中に住宅がありません');
+  if(n||!ids.length){quadClear();asUi()}
+}
+$('#quadOk').onclick=quadOk;
 $('#quadReset').onclick=()=>{quadClear();asUi()};
+/* ---------- 問い合わせのピン（管理者アプリだけ。配る人の端末には届かない） ---------- */
+const pinG=L.layerGroup().addTo(map);
+let pinEdit=null;
+function drawPins(){
+  pinG.clearLayers();
+  if(ROLE!=='admin')return;
+  const drag=mode==='as'&&asTool==='pin';
+  for(const id in S.pins){
+    const p=S.pins[id];if(p.del)continue;
+    const cls=p.res==='入会'?'ok':p.res==='体験予約'?'tr':p.res==='見送り'?'ng':'';
+    const m=L.marker(p.c,{zIndexOffset:1000,draggable:drag,icon:L.divIcon({className:'qpin '+cls,html:'<b><i>問</i></b>',iconSize:[34,42],iconAnchor:[17,40]})});
+    m.on('click',e=>{L.DomEvent.stopPropagation(e);openPin(id)});
+    if(drag)m.on('dragend',e=>{const l=e.target.getLatLng();const q=S.pins[id];savePin(id,{c:[l.lat,l.lng],date:q.date,grade:q.grade,via:q.via,res:q.res,memo:q.memo});toast('ピンの場所を直しました')});
+    pinG.addLayer(m);
+  }
+}
+const PIN_OPTS={grade:['未就学','小1','小2','小3','小4','小5','小6','中学生','不明'],via:['電話','LINE','来校','Web','その他'],res:['検討中','体験予約','入会','見送り']};
+function segFill(id,list,val){
+  const box=$(id);box.textContent='';
+  for(const o of list){const b=document.createElement('button');b.type='button';b.textContent=o;b.classList.toggle('on',o===val);b.onclick=()=>{$$(id+' button').forEach(x=>x.classList.toggle('on',x===b))};box.append(b)}
+}
+const segVal=id=>{const b=$(id+' button.on');return b?b.textContent:''};
+function openPin(id,c){
+  if(ROLE!=='admin'||!isAdmin())return;
+  const p=id?S.pins[id]:null;if(id&&(!p||p.del))return;
+  pinEdit={id:id||('q'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)),c:p?p.c:c};
+  $('#pnTitle').textContent=p?'問い合わせ（見直し）':'問い合わせを登録';
+  $('#pnArea').textContent=(areaOf(pinEdit.c)||'町丁目の範囲外')+(p&&p.w?`　登録：${p.w}`:'');
+  $('#pnDate').value=p?p.date:ymd();
+  segFill('#pnGrade',PIN_OPTS.grade,p?p.grade:'');segFill('#pnVia',PIN_OPTS.via,p?p.via:'');segFill('#pnRes',PIN_OPTS.res,p?p.res:'検討中');
+  $('#pnMemo').value=p?p.memo:'';$('#pnDel').hidden=!p;
+  $('#pinBox').hidden=false;
+  if(!p){pinG.addLayer(pinEdit.tmp=L.marker(c,{zIndexOffset:1000,interactive:false,icon:L.divIcon({className:'qpin new',html:'<b><i>問</i></b>',iconSize:[34,42],iconAnchor:[17,40]})}))}
+}
+function closePin(){if(pinEdit&&pinEdit.tmp)pinG.removeLayer(pinEdit.tmp);pinEdit=null;$('#pinBox').hidden=true}
+function savePin(id,v){
+  const ev={e:uid(),t:nowT(),w:S.set.name||'',b:id,f:'inq',v,a:v?String(areaOf(v.c)||'').slice(0,40):''};
+  if(S.set.srv)S.q.push(ev);applyEvs([ev]);applyInq.t&&(clearTimeout(applyInq.t),drawPins(),save());queueSync();
+}
+$('#pnSave').onclick=()=>{
+  if(!pinEdit)return;
+  const d=$('#pnDate').value;if(!/^\d{4}-\d\d-\d\d$/.test(d))return toast('日付を入れてください');
+  const id=pinEdit.id,c=pinEdit.c;closePin();
+  savePin(id,{c,date:d,grade:segVal('#pnGrade'),via:segVal('#pnVia'),res:segVal('#pnRes'),memo:$('#pnMemo').value.trim().slice(0,200)});
+  toast('問い合わせを登録しました');
+};
+$('#pnClose').onclick=closePin;
+$('#pnDel').onclick=async()=>{
+  if(!pinEdit)return;const id=pinEdit.id;
+  if(!await askYes('この問い合わせのピンを削除しますか？'))return;
+  closePin();savePin(id,null);toast('ピンを削除しました');
+};
+
 /* なぞって囲む（いまは使っていない） */
 const lasso=$('#lasso'),lctx=lasso.getContext('2d');
 function lassoFit(){const r=lasso.getBoundingClientRect();lasso.width=Math.round(r.width);lasso.height=Math.round(r.height)}
@@ -799,6 +898,18 @@ function renderStat(){
     row('ぜんぶ',`${D}／${A}軒　${Math.round(D/A*100)}%`,'hd',Math.round(D/A*100));
     for(const [k,p] of list)row(k,`${p.done}／${p.all}軒　${Math.round(p.done/p.all*100)}%`,'',Math.round(p.done/p.all*100));
   }
+  if(ROLE==='admin'){
+    const pins=Object.values(S.pins).filter(p=>!p.del&&(statDays<0||daysAgo(p.date)<=statDays));
+    head(`問い合わせ（この期間 ${pins.length}件）`);
+    if(!pins.length)none();
+    else{
+      const rc={};for(const p of pins){const k=p.res||'（未入力）';rc[k]=(rc[k]||0)+1}
+      row('結果',Object.entries(rc).map(([k,v])=>`${k} ${v}`).join('・'),'hd');
+      const flyers=new Map();for(const x of inR)flyers.set(x.a,(flyers.get(x.a)||0)+x.n);
+      const pa=new Map();for(const p of pins){const k=p.a||'（範囲外）';pa.set(k,(pa.get(k)||0)+1)}
+      for(const [k,v] of [...pa].sort((a,b)=>b[1]-a[1])){const f=flyers.get(k)||0;row(k,`問い合わせ ${v}件／配った ${f}枚`+(f?`（1000枚あたり ${(v/f*1000).toFixed(1)}件）`:''))}
+    }
+  }
   head('いつ・どこに・何枚（日にち順）');
   const byDate=new Map();
   for(const x of inR){let m=byDate.get(x.d);if(!m)byDate.set(x.d,m=new Map());let c=m.get(x.a);if(!c)m.set(x.a,c={n:0,k:0,w:new Set()});c.n+=x.n;c.k++;c.w.add(x.w)}
@@ -879,7 +990,8 @@ const GUIDE={
     '<b>「一覧から」</b>は町の名前から選べます。<b>「4点で囲む」</b>は、四角の角を4つ地図で押すと、その中の家がオレンジになります',
     'まちがえたら下の<b>「元に戻す」</b>。まとめて外すときは上の<b>「外す」</b>に切り替えます',
     '配る人には、<b>「一覧・設定」→「設定」→「配る人用のURLを発行」</b>でLINEに送ります',
-    '<b>「一覧・設定」→「管理」</b>で、いつ・どこに・何枚配ったかが見られます']
+    '問い合わせがあったら<b>「問い合わせ」</b>を押して、その家の場所を地図で押すとピンを刺して登録できます（名前・電話番号は書かない）',
+    '<b>「一覧・設定」→「管理」</b>で、いつ・どこに・何枚配ったか、問い合わせの数が見られます']
 };
 function showGuide(force){
   if(!force&&(S.set.guided||!$('#install').hidden))return;
@@ -939,7 +1051,7 @@ function setRoom(k,go){
 $$('#rmSeg button').forEach(b=>b.onclick=()=>setRoom(b.dataset.r,true));
 (async()=>{
   db=await openDB();
-  const d=await idbGet('state');if(d){S={recs:d.recs||{},set:{...S.set,...d.set},q:Array.isArray(d.q)?d.q:[],cur:+d.cur||0};for(const id in S.recs)normalize(S.recs[id])}
+  const d=await idbGet('state');if(d){S={recs:d.recs||{},set:{...S.set,...d.set},q:Array.isArray(d.q)?d.q:[],cur:+d.cur||0,pins:d.pins&&typeof d.pins==='object'?d.pins:{}};for(const id in S.recs)normalize(S.recs[id])}
   if(S.set.srv&&!(srvOk(S.set.srv.u)&&passOk(S.set.srv.p)))S.set.srv=null;
   if(ROLE==='admin'&&!S.set.kidsInit){S.set.areas=true;S.set.kidsInit=1}   /* 管理者アプリは、町ごとの子どもの数の色分けを最初からオン */
   const v=S.set.view;
