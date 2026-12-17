@@ -6,9 +6,10 @@ const ROLE=document.documentElement.dataset.role==='admin'?'admin':'worker';
 const SIMPLE=ROLE==='worker'&&!window.__FULL;
 const TYPE=['住宅（戸建て）','共同住宅','店舗併用住宅','店舗併用の共同住宅','建物（用途不明）','事務所・業務施設','店舗・商業施設','宿泊施設','官公庁','学校・病院など','運輸・倉庫','工場','その他の建物','小さな建物'];
 const KCOL={o:'#d32f2f',m:'#fbc02d',x:'#757575'},KNAME={o:'いそう',m:'かも',x:'いなそう'};
-const RECENT=60,MINZ=17,CELL=0.002;
+const RECENT=60,MINZ=16,CELL=0.002;   /* MINZ: この縮尺から建物を表示・選択できる */
 /* 教室。地図の中心になる場所（南教室は住所 名古屋市南区弥生町229 を2つの住所検索で確認） */
-const ROOMS={minami:{n:'南教室',c:[35.097206,136.94133]},itpon:{n:'植田教室',c:[35.13856,136.98573]}};
+/* 教室。いまは南教室だけ（植田教室：{n:'植田教室',c:[35.13856,136.98573]}、データは buildings8.json・areas8.json に残してある） */
+const ROOMS={minami:{n:'南教室',c:[35.097206,136.94133]}};
 const HOME=ROOMS.minami.c;
 /* 地点が入っている3次メッシュ（建物データの範囲の判定用） */
 const meshOf=c=>{const la=c[0]*1.5,lo=c[1]-100,a=Math.floor(la),b=Math.floor(lo),r=(la-a)*8,q=(lo-b)*8,r2=Math.floor(r),q2=Math.floor(q);
@@ -300,7 +301,7 @@ $('#sDel').onclick=async()=>{
 map.on('click',e=>{
   if(mode==='as'){asTap(e.latlng);return}
   if(!$('#sheet').hidden){const b=map.getZoom()>=MINZ&&hit(e.latlng);if(b&&b!==selected)openSheet(b);else closeSheet();return}
-  if(map.getZoom()<MINZ){map.setView(e.latlng,18);return}
+  if(map.getZoom()<MINZ){map.setView(e.latlng,MINZ+1);return}
   const b=hit(e.latlng);if(!b)return;
   if(mode==='view')openSheet(b);else stamp(b);
 });
@@ -347,8 +348,10 @@ function asUi(){
   $('#asBar').hidden=!on;
   $$('.amodes button').forEach(b=>b.classList.toggle('on',on&&b.dataset.t===asTool));
   $$('#asDir button').forEach(b=>b.classList.toggle('on',(b.dataset.on==='1')===asOn));
-  $('#lasso').hidden=!(on&&asTool==='lasso');
-  const help={area:'町丁目をタップ → 中の住宅がまとめてオレンジに',bld:'建物をタップ → 1軒ずつオレンジに',lasso:'指でぐるっと囲む → 中の住宅がオレンジに'};
+  $('#lasso').hidden=true;
+  if(!(on&&asTool==='quad'))quadClear();
+  $('#quadReset').hidden=!(on&&asTool==='quad'&&quadPts.length);
+  const help={area:'町丁目をタップ → 中の住宅がまとめてオレンジに',bld:'建物をタップ → 1軒ずつオレンジに',quad:quadPts.length>=4?'囲んだ中の住宅を指定しました。続けて別の四角も囲めます':`四角の角を4つ、地図で押す（あと${4-quadPts.length}点）`};
   $('#asHelp').textContent=help[asTool];
   showBounds(on&&asTool==='area');
   if(on&&map.getZoom()<MINZ-1&&asTool!=='area')toast('拡大すると建物の色が見えます');
@@ -382,9 +385,9 @@ function asgSave(ids,on,label){
 }
 const inPoly=(poly,y,x)=>{let ins=false;for(let a=0,k=poly.length-1;a<poly.length;k=a++){const p=poly[a],q=poly[k];if((p[1]>x)!==(q[1]>x)&&y<(q[0]-p[0])*(x-p[1])/(q[1]-p[1])+p[0])ins=!ins}return ins};
 async function asTap(ll){
-  if(asTool==='lasso')return;
+  if(asTool==='quad'){quadAdd(ll);return}
   if(asTool==='bld'){
-    if(map.getZoom()<MINZ){map.setView(ll,18);return}
+    if(map.getZoom()<MINZ){map.setView(ll,MINZ+1);return}
     const b=hit(ll);if(!b)return;
     if(!RESID(b))return toast('住宅ではない建物です（店舗・工場など）');
     const r=S.recs[b.id]||{};if(r.ban&&asOn)return toast('投函禁止の建物です');
@@ -412,7 +415,39 @@ async function asArea(name,on){
   const ids=(m.get(name)||[]).filter(id=>{const r=S.recs[id];return !(on&&r&&(r.ban||r.x))});
   return asgSave(ids,on,name);
 }
-/* なぞって囲む */
+/* 4点で囲む：地図で4つの角を押すと、その四角の中の住宅を指定 */
+let quadPts=[];const quadG=L.layerGroup().addTo(map);
+function quadDraw(){
+  quadG.clearLayers();
+  const pts=quadSorted();
+  if(pts.length>=2)quadG.addLayer(L.polygon(pts,{renderer:hlR,pane:'hl',interactive:false,color:'#e65100',weight:3,dashArray:pts.length<4?'6 6':null,fillColor:'#ff9800',fillOpacity:pts.length<4?.08:.2}));
+  quadPts.forEach((p,i)=>quadG.addLayer(L.marker(p,{interactive:false,pane:'hl',icon:L.divIcon({className:'qpt',html:String(i+1),iconSize:[30,30],iconAnchor:[15,15]})})));
+}
+/* 押した順に関係なく、ねじれない四角にする（中心から見た角度の順） */
+function quadSorted(){
+  if(quadPts.length<3)return quadPts.slice();
+  const cy=quadPts.reduce((a,p)=>a+p[0],0)/quadPts.length,cx=quadPts.reduce((a,p)=>a+p[1],0)/quadPts.length;
+  return quadPts.slice().sort((a,b)=>Math.atan2(a[0]-cy,(a[1]-cx)*Math.cos(cy*Math.PI/180))-Math.atan2(b[0]-cy,(b[1]-cx)*Math.cos(cy*Math.PI/180)));
+}
+function quadClear(){quadPts=[];quadG.clearLayers();const q=$('#quadReset');if(q)q.hidden=true}
+function quadAdd(ll){
+  quadPts.push([ll.lat,ll.lng]);quadDraw();
+  if(quadPts.length<4){asUi();return}
+  const poly=quadSorted(),la=poly.map(p=>p[0]),lo=poly.map(p=>p[1]);
+  const bounds=L.latLngBounds([Math.min(...la),Math.min(...lo)],[Math.max(...la),Math.max(...lo)]);
+  const ids=[];
+  for(const b of inBounds(bounds)){
+    if(!RESID(b)||!inPoly(poly,b.c[0],b.c[1]))continue;
+    const r=S.recs[b.id];if(asOn&&r&&(r.ban||r.x))continue;ids.push(b.id);
+  }
+  const cc=bounds.getCenter();
+  const n=ids.length?asgSave(ids,asOn,areaOf([cc.lat,cc.lng])||'囲んだ範囲'):null;
+  if(!ids.length)toast('囲んだ中に住宅がありません');
+  asUi();
+  setTimeout(()=>{quadClear();asUi()},n?1200:300);
+}
+$('#quadReset').onclick=()=>{quadClear();asUi()};
+/* なぞって囲む（いまは使っていない） */
 const lasso=$('#lasso'),lctx=lasso.getContext('2d');
 function lassoFit(){const r=lasso.getBoundingClientRect();lasso.width=Math.round(r.width);lasso.height=Math.round(r.height)}
 addEventListener('resize',lassoFit);
@@ -489,7 +524,7 @@ map.on('dragstart',()=>setFollow(false));
 const BREAKS=[18,35,51,76],PAL=['#9999ee','#99ffff','#99ff99','#ffff99','#ff9999'];
 let areas=null,areasP=null,areaBox=[];
 function loadAreas(){
-  if(!areasP)areasP=fetch('areas8.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  if(!areasP)areasP=fetch('areas9.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
     areas=j;areaBox=j.map(([name,v,rings])=>{let a=90,b=-90,c=180,d=-180;for(const g of rings)for(const p of g){if(p[0]<a)a=p[0];if(p[0]>b)b=p[0];if(p[1]<c)c=p[1];if(p[1]>d)d=p[1]}return [a,b,c,d]});return j
   }).catch(()=>{areasP=null;return null});
   return areasP;
@@ -841,7 +876,7 @@ const GUIDE={
     '家が<b>緑</b>になれば記録できています。<br>まちがえたら、もう一度押すと元に戻ります',
     '右の<b>「現在地」</b>で自分の場所が出ます。<br>地図は指でずらして動かせます'],
   admin:['下の<b>「町丁目で」</b>を押してから、配りたい町を地図で押すと、中の家が<b>オレンジ</b>になります。<br>町の色が濃いほど、小さい子どもが多い町です',
-    '<b>「一覧から」</b>は町の名前から選べます。<b>「囲んで」</b>は指でぐるっと囲みます',
+    '<b>「一覧から」</b>は町の名前から選べます。<b>「4点で囲む」</b>は、四角の角を4つ地図で押すと、その中の家がオレンジになります',
     'まちがえたら下の<b>「元に戻す」</b>。まとめて外すときは上の<b>「外す」</b>に切り替えます',
     '配る人には、<b>「一覧・設定」→「設定」→「配る人用のURLを発行」</b>でLINEに送ります',
     '<b>「一覧・設定」→「管理」</b>で、いつ・どこに・何枚配ったかが見られます']
@@ -860,6 +895,7 @@ $('#guideBtn2').onclick=()=>{$('#panel').hidden=true;showGuide(true)};
 /* ---------- 管理者アプリと配る人のアプリの違い ---------- */
 function roleUi(){
   const adm=ROLE==='admin';
+  const one=Object.keys(ROOMS).length<2;$$('.roomSec').forEach(e=>e.hidden=one);
   $('#iName').textContent=adm?'配布管理':'配布マップ';
   document.body.classList.toggle('admin',adm);
   $('[data-tab=stat]').hidden=!adm;
@@ -897,7 +933,7 @@ function setRoom(k,go){
   if(!ROOMS[k])return;
   S.set.room=k;save();
   $$('#rmSeg button').forEach(b=>b.classList.toggle('on',b.dataset.r===k));
-  if(go){$('#panel').hidden=true;setFollow(false);map.setView(ROOMS[k].c,18,{animate:false});draw()}
+  if(go){$('#panel').hidden=true;setFollow(false);map.setView(ROOMS[k].c,MINZ+1,{animate:false});draw()}
   if(!roomNote()&&go)toast(ROOMS[k].n+'のまわりの建物データは、まだ入っていません');
 }
 $$('#rmSeg button').forEach(b=>b.onclick=()=>setRoom(b.dataset.r,true));
@@ -908,13 +944,13 @@ $$('#rmSeg button').forEach(b=>b.onclick=()=>setRoom(b.dataset.r,true));
   if(ROLE==='admin'&&!S.set.kidsInit){S.set.areas=true;S.set.kidsInit=1}   /* 管理者アプリは、町ごとの子どもの数の色分けを最初からオン */
   const v=S.set.view;
   if(!ROOMS[S.set.room])S.set.room='minami';
-  map.setView(v?v.c:roomC(),v?(SIMPLE?Math.max(v.z,MINZ+1):v.z):18);   /* 配る人は、建物をタップできる大きさで開く */setBase();roomPins();
+  map.setView(v?v.c:roomC(),v?(SIMPLE?Math.max(v.z,MINZ+1):v.z):MINZ+1);   /* 配る人は、建物をタップできる大きさで開く */setBase();roomPins();
   $('#cAreas').checked=S.set.areas;$('#cPale').checked=S.set.pale;$('#cN').value=S.set.n||1;setMode('view');updateAdmin();updateCount();
   await loadAreas();
   if(S.set.areas)showAreas(true);
   if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!standalone())$('#install').hidden=false;
   try{
-    const res=await fetch('buildings8.json');if(!res.ok)throw 0;
+    const res=await fetch('buildings9.json');if(!res.ok)throw 0;
     const j=await res.json();MESHES=new Set(j.meshes);decode(j.rows);
   }catch(e){alert('建物のデータを読み込めませんでした。電波のある場所で開き直してください。')}
   syncCustom();draw();showShare();setRoom(S.set.room,false);

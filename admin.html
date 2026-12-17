@@ -33,6 +33,7 @@
 <div id="asBar" hidden>
   <div class="seg" id="asDir"><button data-on="1" class="on">配る予定にする</button><button data-on="0">外す</button></div>
   <div id="asHelp" class="muted"></div>
+  <button id="quadReset" class="link" hidden>押した点を消して、やり直す</button>
 </div>
 
 <div id="side">
@@ -51,7 +52,7 @@
   </div>
   <div class="amodes" hidden>
     <button data-t="area" class="on">町丁目で<small>タップで指定</small></button>
-    <button data-t="lasso">囲んで<small>指でなぞる</small></button>
+    <button data-t="quad">4点で囲む<small>角を4つ押す</small></button>
     <button data-t="bld">1軒ずつ<small>タップで指定</small></button>
     <button data-t="list">一覧から<small>名前で選ぶ</small></button>
   </div>
@@ -100,9 +101,9 @@
   </div>
   <div id="tSet" class="tab" hidden>
     <button id="guideBtn2" class="wide primary gb2">使い方を見る</button>
-    <h3 class="adv">教室（地図の中心）</h3>
-    <div class="seg adv" id="rmSeg"><button data-r="minami" class="on">南教室</button><button data-r="itpon">植田教室</button></div>
-    <div id="rmNote" class="muted adv"></div>
+    <h3 class="adv roomSec">教室（地図の中心）</h3>
+    <div class="seg adv roomSec" id="rmSeg"><button data-r="minami" class="on">南教室</button></div>
+    <div id="rmNote" class="muted adv roomSec"></div>
     <h3 id="shTitle">みんなの記録とつなぐ</h3>
     <label class="fld">配る人の名前（ニックネーム可）<input id="shName" maxlength="10" autocomplete="off" placeholder="例：田中"></label>
     <div id="shOff">
